@@ -2,10 +2,99 @@ use std::thread::Thread;
 use std::time::{Duration, Instant};
 
 const SCREEN_SAMPLE_MAX_AGE: Duration = Duration::from_secs(10);
+const PLUGIN_SOURCE_PREFIX: &str = "plugin.";
+
+pub const SOURCE_INPUT: &str = "input";
+pub const SOURCE_MEDIA: &str = "media";
+pub const SOURCE_SCREEN: &str = "screen";
+pub const SOURCE_FULLSCREEN: &str = "host.fullscreen";
+pub const MIN_ACTIVE_SECONDS: u32 = 15;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivitySource {
+    pub source: String,
+    pub active: bool,
+}
+
+impl ActivitySource {
+    fn is_plugin(&self) -> bool {
+        self.source.starts_with(PLUGIN_SOURCE_PREFIX)
+    }
+}
+
+pub fn has_active_plugin_source(sources: &[ActivitySource]) -> bool {
+    sources
+        .iter()
+        .any(|source| source.active && source.is_plugin())
+}
+
+pub fn minute_is_active(active_seconds: u32) -> bool {
+    active_seconds >= MIN_ACTIVE_SECONDS
+}
 
 /// A known screen state replaces input/media detection. Fullscreen breaks always win.
+#[cfg(test)]
 pub fn resolve_active(input: bool, media: bool, screen: Option<bool>, fullscreen: bool) -> bool {
-    !fullscreen && screen.unwrap_or(input || media)
+    resolve_active_with_sources(input, media, screen, &[], fullscreen)
+}
+
+/// Plugin sources are positive evidence: one active device wins over local rest.
+pub fn resolve_active_with_sources(
+    input: bool,
+    media: bool,
+    screen: Option<bool>,
+    sources: &[ActivitySource],
+    fullscreen: bool,
+) -> bool {
+    if fullscreen {
+        return false;
+    }
+    if has_active_plugin_source(sources) {
+        return true;
+    }
+    screen.unwrap_or(input || media)
+}
+
+/// Fuse a settled minute from its persisted source rows.
+pub fn resolve_from_sources(sources: &[ActivitySource]) -> bool {
+    let fullscreen = sources
+        .iter()
+        .any(|source| source.source == SOURCE_FULLSCREEN && source.active);
+    let input = sources
+        .iter()
+        .any(|source| source.source == SOURCE_INPUT && source.active);
+    let media = sources
+        .iter()
+        .any(|source| source.source == SOURCE_MEDIA && source.active);
+    let screen = sources
+        .iter()
+        .find(|source| source.source == SOURCE_SCREEN)
+        .map(|source| source.active);
+    resolve_active_with_sources(input, media, screen, sources, fullscreen)
+}
+
+/// A plugin observation belongs to the minute that ends at the next boundary,
+/// matching the timestamp used by the minute settle loop.
+pub fn record_timestamp_for_observation(at: i64) -> i64 {
+    (at.div_euclid(60) + 1) * 60
+}
+
+pub fn current_record_timestamp() -> i64 {
+    record_timestamp_for_observation(chrono::Local::now().timestamp())
+}
+
+pub fn validate_plugin_source(source: &str) -> Result<(), String> {
+    let source = source.trim();
+    if source.is_empty() || source.len() > 32 {
+        return Err("activity source must be 1-32 characters".into());
+    }
+    if !source
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err("activity source may only contain letters, digits, '.', '-' and '_'".into());
+    }
+    Ok(())
 }
 
 /// Either known rest signal wins; activity requires both signals to be known.
@@ -124,6 +213,77 @@ mod tests {
                 assert!(!resolve_active(input, media, None, true));
             }
         }
+    }
+
+    #[test]
+    fn plugin_activity_wins_over_local_rest_but_not_fullscreen() {
+        let sources = vec![
+            ActivitySource {
+                source: SOURCE_SCREEN.into(),
+                active: false,
+            },
+            ActivitySource {
+                source: "plugin.phone".into(),
+                active: true,
+            },
+        ];
+        assert!(resolve_from_sources(&sources));
+        assert!(!resolve_active_with_sources(
+            false,
+            false,
+            Some(false),
+            &sources,
+            true
+        ));
+        let gated = vec![
+            ActivitySource {
+                source: SOURCE_FULLSCREEN.into(),
+                active: true,
+            },
+            ActivitySource {
+                source: "plugin.phone".into(),
+                active: true,
+            },
+        ];
+        assert!(!resolve_from_sources(&gated));
+    }
+
+    #[test]
+    fn plugin_rest_does_not_override_local_activity() {
+        let sources = vec![
+            ActivitySource {
+                source: SOURCE_INPUT.into(),
+                active: true,
+            },
+            ActivitySource {
+                source: "plugin.phone".into(),
+                active: false,
+            },
+        ];
+        assert!(resolve_from_sources(&sources));
+    }
+
+    #[test]
+    fn observation_minutes_follow_settle_timestamps() {
+        assert_eq!(record_timestamp_for_observation(60), 120);
+        assert_eq!(record_timestamp_for_observation(119), 120);
+        assert_eq!(record_timestamp_for_observation(120), 180);
+    }
+
+    #[test]
+    fn plugin_sources_are_small_safe_tokens() {
+        assert!(validate_plugin_source("phone").is_ok());
+        assert!(validate_plugin_source("tablet.bedroom").is_ok());
+        assert!(validate_plugin_source("").is_err());
+        assert!(validate_plugin_source("phone room").is_err());
+        assert!(validate_plugin_source(&"x".repeat(33)).is_err());
+    }
+
+    #[test]
+    fn minute_needs_fifteen_active_seconds() {
+        assert!(!minute_is_active(14));
+        assert!(minute_is_active(15));
+        assert!(minute_is_active(16));
     }
 
     #[test]

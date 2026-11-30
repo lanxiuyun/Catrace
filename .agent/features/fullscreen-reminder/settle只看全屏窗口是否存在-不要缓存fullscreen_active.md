@@ -12,7 +12,7 @@ let is_fullscreen = app_handle
     .is_some();
 ```
 
-`true` → 本分钟 `active=false` 写入 records；`false` → 按 `count >= 3 || media` 判定。
+`true` → 本分钟 `active=false` 写入 records；`false` → 按 `active_seconds >= 15 || media || 外部来源` 判定。
 
 插件/前端快照里的 `fullscreen_active` 字段仍返回，但每次也是现场查窗口，不读进程内 flag。
 

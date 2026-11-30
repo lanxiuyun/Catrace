@@ -33,7 +33,7 @@ const plugin = globalThis.__CATRACE_CREATE_PLUGIN_API__('plugin-id')
 | 音频 | `audio.play/stop/pause/resume/setVolume/isPlaying` | [audio.rs](../../../src-tauri/src/plugin_api/audio.rs) |
 | 运行数据 | `storage.get/set/remove` | [storage.rs](../../../src-tauri/src/plugin_api/storage.rs) |
 | 配置与启用 | `config.get/set`、`setEnabled` | [plugins.rs](../../../src-tauri/src/plugins.rs) |
-| Event 与活跃信息 | `notification.show`、`events.publish/close`、`activity.get/getLastRealRest/getRecords` | [events.rs](../../../src-tauri/src/plugin_api/events.rs) |
+| Event 与活跃信息 | `notification.show`、`events.publish/close`、`activity.get/getLastRealRest/getRecords/observe` | [events.rs](../../../src-tauri/src/plugin_api/events.rs) |
 | 日志 | `log.info/warn/error` | [host.rs](../../../src-tauri/src/plugin_api/host.rs) |
 | 设置到 sidecar 的 RPC | `sidecar.request` | [plugin_sidecar.rs](../../../src-tauri/src/plugin_sidecar.rs) |
 
@@ -44,6 +44,7 @@ const plugin = globalThis.__CATRACE_CREATE_PLUGIN_API__('plugin-id')
 - `sidecar.request` 仅开放给主窗口设置面，调用的插件须启用且进程已运行；不是任意 WebView 到任意进程的通道。
 - Event 发布走宿主校验与 Bus，source、保留 kind 与 manifest `events` 边界不可绕过；关闭事件校验本插件所有权。
 - `activity.getRecords` 使用 unix 秒、半开区间 `[from, to)`，最长 31 天，缺失分钟不补行。细节见[历史分钟记录](../../features/plugin-center/plugin-activity-getRecords-历史分钟记录.md)。
+- `activity.observe` 只上报当前分钟的来源观测，宿主负责融合；不要直接写 `records.is_active`。细节见[来源上报](../../features/plugin-center/plugin-activity-observe-来源上报.md)。
 - `i18n.getLocale` 从宿主配置读取语言；插件不要以页面 HTML 的 `lang` 推断用户语言。
 
 `plugin.theme.css(cssText)` 是同步纯函数，将插件 CSS 文本的颜色映射到宿主 token；插件创建 style 节点后用其返回值赋给 textContent。样式转换与插件 JS / 用户配置分开。

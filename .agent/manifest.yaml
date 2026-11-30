@@ -6,6 +6,7 @@ features:
       - .agent/features/plugin-center/外部插件设置页统一用HeroUI组件.md
       - .agent/features/plugin-center/插件详情内容区外壳收归宿主-plugin-detail-面板只出业务.md
       - .agent/features/plugin-center/plugin-activity-getRecords-历史分钟记录.md
+      - .agent/features/plugin-center/plugin-activity-observe-来源上报.md
       - .agent/features/plugin-center/Node运行环境与便携安装接口.md
       - .agent/features/plugin-center/sidecar启停与目录刷新边界.md
       - .agent/features/plugin-center/插件异常标签如何判定和保持不拦截.md
@@ -150,7 +151,6 @@ features:
     docs:
       - .agent/features/input-monitoring/README.md
       - .agent/features/input-monitoring/macos-无辅助功能权限时用系统空闲秒数兜底忙闲.md
-      - .agent/features/input-monitoring/待做-mac包要用Apple-Developer-ID签名才能更新后保留辅助功能授权.md
     related:
       - platform-input
       - desktop-event-os

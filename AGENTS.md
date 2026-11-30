@@ -4,7 +4,7 @@
 
 ## 项目概述
 
-Catrace 是一款桌面端事件 OS：以统一事件协议承载休息提醒、通知聚合与自定义插件，后台静默监听键鼠感知行为信号。所有信息保存在本地，不上传数据。
+Catrace 是一款桌面端事件 OS：以统一事件协议承载休息提醒、通知聚合与自定义插件，后台读取系统空闲与可选传感器信号感知行为。所有信息保存在本地，不上传数据。
 
 架构：[Desktop Event OS](.agent/architecture/desktop-event-os/README.md)。宿主窗口 UI 使用 React + HeroUI v3 + Tailwind 4，外部插件 UI 使用宿主注入的 React + HeroUI（设置页）与 Radix Themes（旧卡片）；共享状态使用 zustand，详见[前端架构](.agent/architecture/react-migration/README.md)。
 

@@ -26,9 +26,65 @@ pub struct PluginNotificationInput {
 #[serde(rename_all = "camelCase")]
 pub struct PluginApiActivitySnapshot {
     active: bool,
+    active_seconds: u32,
+    /// Deprecated alias for `active_seconds`; kept for older plugins.
     count: u32,
     media_active: bool,
     fullscreen_active: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginActivityObservation {
+    source: String,
+    at: i64,
+    active: bool,
+}
+
+const OBSERVATION_MAX_AGE_SECS: i64 = 180;
+const OBSERVATION_FUTURE_SKEW_SECS: i64 = 5;
+
+pub(crate) fn record_plugin_activity_observation(
+    db: &Db,
+    plugin_id: &str,
+    source: &str,
+    at: i64,
+    active: bool,
+) -> Result<(), String> {
+    crate::activity::validate_plugin_source(source)?;
+    let now = chrono::Local::now().timestamp();
+    if at < now - OBSERVATION_MAX_AGE_SECS {
+        return Err("activity observation is too old".into());
+    }
+    if at > now + OBSERVATION_FUTURE_SKEW_SECS {
+        return Err("activity observation is in the future".into());
+    }
+
+    let timestamp = crate::activity::record_timestamp_for_observation(at);
+    let source = format!("plugin.{plugin_id}.{}", source.trim());
+    db.upsert_activity_source(timestamp, &source, active, now)
+        .map_err(|e| e.to_string())?;
+    // Late observations repair the minute's history, but never re-run reminders.
+    db.recompute_record_active(timestamp)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn plugin_api_activity_observe(
+    window: tauri::WebviewWindow,
+    plugins: State<'_, PluginManager>,
+    db: State<'_, Db>,
+    plugin_id: String,
+    observation: PluginActivityObservation,
+) -> Result<(), String> {
+    require_plugin_api(&window, &plugins, &plugin_id)?;
+    record_plugin_activity_observation(
+        db.inner(),
+        &plugin_id,
+        &observation.source,
+        observation.at,
+        observation.active,
+    )
 }
 
 #[tauri::command]
@@ -114,20 +170,26 @@ pub fn plugin_api_get_activity(
     window: tauri::WebviewWindow,
     plugins: State<'_, PluginManager>,
     activity: State<'_, Arc<Mutex<ActivityState>>>,
+    db: State<'_, Db>,
     plugin_id: String,
 ) -> Result<PluginApiActivitySnapshot, String> {
     require_plugin_api(&window, &plugins, &plugin_id)?;
-    let state = activity.lock().map_err(|e| e.to_string())?;
     let fullscreen_active = crate::window_manager::is_fullscreen_reminder_open(window.app_handle());
-    let active = crate::activity::resolve_active(
-        state.count > 0,
+    let sources = db
+        .get_activity_sources(crate::activity::current_record_timestamp())
+        .unwrap_or_default();
+    let state = activity.lock().map_err(|e| e.to_string())?;
+    let active = crate::activity::resolve_active_with_sources(
+        state.active_seconds > 0,
         state.media_active_snapshot,
         state.screen.active(),
+        &sources,
         fullscreen_active,
     );
     Ok(PluginApiActivitySnapshot {
         active,
-        count: state.count,
+        active_seconds: state.active_seconds,
+        count: state.active_seconds,
         media_active: state.media_active_snapshot,
         fullscreen_active,
     })

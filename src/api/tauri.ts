@@ -186,7 +186,8 @@ export interface MediaDebugInfo {
   focus_process_path: string
 
   media_active: boolean
-  mouse_keyboard_count: number
+  external_active: boolean
+  active_seconds: number
   screen_active: boolean | null
   active: boolean
 }
@@ -199,8 +200,9 @@ export async function getMediaDebugInfo(): Promise<MediaDebugInfo> {
 /** 轻量活跃快照，供休息计时卡片每 2 秒轮询使用 */
 export interface ActivitySnapshot {
   screen_active: boolean | null
-  count: number
+  active_seconds: number
   media_active: boolean
+  external_active: boolean
   fullscreen_active: boolean
 }
 
@@ -317,10 +319,6 @@ export async function getFullscreenSettings(): Promise<{ bg_image: string; opaci
 
 export async function setFullscreenSettings(bg_image: string, opacity: number, fit_mode: string, element_transforms: string): Promise<void> {
   return invoke('set_fullscreen_settings', { bgImage: bg_image, opacity, fitMode: fit_mode, elementTransforms: element_transforms })
-}
-
-export async function getMousePosition(): Promise<[number, number]> {
-  return invoke('get_mouse_position')
 }
 
 export async function getReminderData(label: string): Promise<{
@@ -627,8 +625,6 @@ export async function getPluginsDir(): Promise<string> {
 // ---------- Signal ----------
 
 export interface SignalRuntimeConfig {
-  key_sequence_enabled: boolean
-  retention_hours: number
   snapshot: Record<string, unknown>
 }
 
@@ -637,29 +633,11 @@ export interface SignalMinuteRecord {
   dominant_process_name: string
   foreground_sample_count: number
   foreground_counts_json: string | null
-  key_count: number
-  key_sequence_json: string | null
-  key_sequence_enabled: boolean
-  mouse_distance_px: number
-  mouse_sample_count: number
-  mouse_seconds_json: string | null
   collector_version: number
-}
-
-export async function setSignalKeySequenceEnabled(enabled: boolean): Promise<void> {
-  return invoke('set_signal_key_sequence_enabled', { enabled })
-}
-
-export async function setSignalKeySequenceRetentionHours(hours: number): Promise<void> {
-  return invoke('set_signal_key_sequence_retention_hours', { hours })
 }
 
 export async function getSignalRuntimeConfig(): Promise<SignalRuntimeConfig> {
   return invoke('get_signal_runtime_config')
-}
-
-export async function purgeKeySequences(): Promise<number> {
-  return invoke('purge_key_sequences')
 }
 
 export async function getRecentSignalMinutes(limit = 30): Promise<SignalMinuteRecord[]> {

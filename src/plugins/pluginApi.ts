@@ -57,6 +57,8 @@ export type PluginEventPublishOptions = {
 
 export type PluginActivitySnapshot = {
   active: boolean
+  activeSeconds: number
+  /** @deprecated use activeSeconds */
   count: number
   mediaActive: boolean
   fullscreenActive: boolean
@@ -64,6 +66,14 @@ export type PluginActivitySnapshot = {
 
 export type PluginActivityRecord = {
   timestamp: number
+  active: boolean
+}
+
+export type PluginActivityObservation = {
+  /** Logical sensor name, scoped by the host to `plugin.<id>.<source>`. */
+  source: string
+  /** Unix seconds. Defaults to now; the host rejects stale/future observations. */
+  at?: number
   active: boolean
 }
 
@@ -136,6 +146,8 @@ export type PluginApi = {
     getLastRealRest(): Promise<number | null>
     /** Unix seconds, half-open `[from, to)`. Max 31 days. Sparse minute rows. */
     getRecords(range: { from: number; to: number }): Promise<PluginActivityRecord[]>
+    /** Report a captured source for the current minute. */
+    observe(observation: PluginActivityObservation): Promise<void>
   }
   process: { spawn(path: string, args?: string[]): Promise<PluginProcessInfo> }
   http: { get(url: string): Promise<PluginHttpResponse> }
@@ -242,6 +254,11 @@ export function createPluginApi(pluginId: string): PluginApi {
       getLastRealRest: () => invoke<number | null>('plugin_api_get_last_real_rest', { pluginId }),
       getRecords: ({ from, to }) =>
         invoke<PluginActivityRecord[]>('plugin_api_get_records', { pluginId, from, to }),
+      observe: ({ source, at = Math.floor(Date.now() / 1000), active }) =>
+        invoke<void>('plugin_api_activity_observe', {
+          pluginId,
+          observation: { source, at, active },
+        }),
     },
     process: { spawn: (path, args = []) => invoke('plugin_api_spawn_process', { pluginId, path, args }) },
     http: { get: (url) => invoke('plugin_api_http_get', { pluginId, url }) },

@@ -4,12 +4,11 @@
 
 ## 核心卡与入口
 
-[Settings.tsx](../../../src/app/pages/Settings.tsx) 通过固定映射挂载五张核心卡，不从 plugin registry 动态挂载设置卡。
+[Settings.tsx](../../../src/app/pages/Settings.tsx) 通过固定映射挂载四张核心卡，不从 plugin registry 动态挂载设置卡。
 
 | 键 | 内容与组件 |
 |----|------------|
 | `media` | 活跃判定方式：媒体检测、排除列表、Linux/Windows 屏幕状态模式：[MediaSettingsCard.tsx](../../../src/app/pages/settings/MediaSettingsCard.tsx) |
-| `signal` | 行为采集：[SignalSettingsCard.tsx](../../../src/app/pages/settings/SignalSettingsCard.tsx) |
 | `system` | 语言、主题、自启、静默、轻量、更新：[SystemSettingsCard.tsx](../../../src/app/pages/settings/SystemSettingsCard.tsx) |
 | `sysNotify` | 系统通知转发：[SysNotifySettingsCard.tsx](../../../src/app/pages/settings/SysNotifySettingsCard.tsx) |
 | `links` | 项目链接、问题反馈、日志目录：[LinksSettingsCard.tsx](../../../src/app/pages/settings/LinksSettingsCard.tsx) |

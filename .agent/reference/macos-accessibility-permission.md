@@ -1,7 +1,8 @@
 # macOS Accessibility Permission
 
-Catrace reads keyboard and mouse activity locally, so macOS must trust the app in
-System Settings > Privacy & Security > Accessibility.
+Catrace reads system idle for activity detection, which does not need
+Accessibility. The permission is only relevant to the optional cursor-position
+lookup used when placing Toast windows on the monitor under the pointer.
 
 ## Why Installed Builds Can Prompt Repeatedly
 
@@ -51,16 +52,13 @@ should show the same Developer ID identity across releases.
 
 ## Installed Updates Without Developer ID
 
-Until release builds use a stable Developer ID, each updater replacement is a
-new TCC identity. Keyboard/mouse via `device_query` then reads zeros and rest
-detection would stay idle.
+Activity detection now reads `CGEventSourceSecondsSinceLastEventType`, so it no
+longer depends on a stable TCC identity or the 3s permission waiter. Updater
+replacement cannot make rest detection stay idle.
 
-The host still keeps rest detection working: a permission-free fallback samples
-`CGEventSourceSecondsSinceLastEventType` and cursor position into the same
-`ActivityState.count` gates. The main-window banner and settings authorize row
-are hidden — fallback is the supported macOS path until Developer ID signing
-lands. After a manual grant, full `device_query` sampling still resumes via the
-3s waiter. Key-count stats stay 0 until then.
+The main-window banner and settings authorize row stay hidden. If permission is
+missing, Toast placement falls back to the first monitor; minute activity and
+rest detection are unaffected.
 
 Details: [macos-无辅助功能权限时用系统空闲秒数兜底忙闲.md](../features/input-monitoring/macos-无辅助功能权限时用系统空闲秒数兜底忙闲.md).
 

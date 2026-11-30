@@ -1,34 +1,28 @@
-//! Desktop behavior signal collection (foreground / keys / mouse displacement).
+//! Desktop behavior signal collection (foreground / system idle).
 //!
 //! Minute bucket key: floor(unix_secs / 60) * 60  (same convention as records.timestamp).
 //! Coordinates and key sequences never leave this module except via controlled DB fields.
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use active_win_pos_rs::get_active_window;
-use device_query::{DeviceQuery, DeviceState, Keycode};
-use serde::{Deserialize, Serialize};
 
 use crate::db::{self, SignalMinuteRecord};
 use crate::ActivityState;
 
 const COLLECTOR_VERSION: i32 = 1;
-const MOUSE_GAP_RESET_SECS: f64 = 5.0;
-/// device_query::DeviceEvents polls GetAsyncKeyState every 100us on Windows
-/// (~10k/s, and also starts a useless mouse poller). Drive key edges ourselves.
-const KEY_POLL_INTERVAL: Duration = Duration::from_millis(50);
+const IDLE_SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
+const IDLE_ACTIVE_SECONDS: u32 = 2;
+const ACTIVE_SECONDS_CAP: u32 = 60;
 const UNKNOWN_APP: &str = "unknown";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct KeySequenceItem {
-    /// Milliseconds offset from the minute bucket start.
-    pub t_ms: u32,
-    pub key: String,
+fn add_active_sample(current: u32) -> u32 {
+    (current + IDLE_ACTIVE_SECONDS).min(ACTIVE_SECONDS_CAP)
 }
 
 #[derive(Debug, Clone)]
@@ -38,28 +32,15 @@ struct MinuteBucket {
     foreground_counts: HashMap<String, u32>,
     foreground_sample_count: u32,
     latest_foreground: Option<String>,
-    key_count: u32,
-    key_sequence: Vec<KeySequenceItem>,
-    key_sequence_enabled: bool,
-    mouse_distance_px: f64,
-    mouse_sample_count: u32,
-    /// 60 slots; None = missed sample
-    mouse_seconds: [Option<f64>; 60],
 }
 
 impl MinuteBucket {
-    fn new(minute_ts: i64, key_sequence_enabled: bool) -> Self {
+    fn new(minute_ts: i64) -> Self {
         Self {
             minute_ts,
             foreground_counts: HashMap::new(),
             foreground_sample_count: 0,
             latest_foreground: None,
-            key_count: 0,
-            key_sequence: Vec::new(),
-            key_sequence_enabled,
-            mouse_distance_px: 0.0,
-            mouse_sample_count: 0,
-            mouse_seconds: [None; 60],
         }
     }
 
@@ -69,23 +50,6 @@ impl MinuteBucket {
             self.latest_foreground.as_deref(),
         );
         let foreground_counts_json = serde_json::to_string(&self.foreground_counts).ok();
-        let key_sequence_json = if self.key_sequence_enabled && !self.key_sequence.is_empty() {
-            serde_json::to_string(&self.key_sequence).ok()
-        } else {
-            None
-        };
-        let mouse_seconds_json = {
-            let arr: Vec<serde_json::Value> = self
-                .mouse_seconds
-                .iter()
-                .map(|s| match s {
-                    Some(v) => serde_json::json!(v),
-                    None => serde_json::Value::Null,
-                })
-                .collect();
-            serde_json::to_string(&arr).ok()
-        };
-
         // records.timestamp is the settle minute (end of the measured window).
         // Bucket key is the window start → persist as start+60 to join with records.
         SignalMinuteRecord {
@@ -93,12 +57,12 @@ impl MinuteBucket {
             dominant_process_name: dominant,
             foreground_sample_count: self.foreground_sample_count as i64,
             foreground_counts_json,
-            key_count: self.key_count as i64,
-            key_sequence_json,
-            key_sequence_enabled: self.key_sequence_enabled,
-            mouse_distance_px: self.mouse_distance_px,
-            mouse_sample_count: self.mouse_sample_count as i64,
-            mouse_seconds_json,
+            key_count: 0,
+            key_sequence_json: None,
+            key_sequence_enabled: false,
+            mouse_distance_px: 0.0,
+            mouse_sample_count: 0,
+            mouse_seconds_json: None,
             collector_version: COLLECTOR_VERSION,
         }
     }
@@ -148,31 +112,15 @@ fn normalize_process_name(path: &std::path::Path, app_name: &str) -> String {
         .unwrap_or_else(|| UNKNOWN_APP.to_string())
 }
 
-fn keycode_name(key: &Keycode) -> String {
-    format!("{:?}", key)
-}
-
-/// macOS permission-free input probes. Neither API needs Accessibility:
-/// - CGEventSourceSecondsSinceLastEventType is the standard idle-time API
-///   (same source as Electron's powerMonitor.getSystemIdleTime)
-/// - CGEventCreate(NULL) + CGEventGetLocation just reads the cursor position
+/// macOS permission-free idle probe:
+/// CGEventSourceSecondsSinceLastEventType is the standard idle-time API
+/// (same source as Electron's powerMonitor.getSystemIdleTime).
 #[cfg(target_os = "macos")]
 mod macos_perm_free {
-    use std::ffi::c_void;
-
-    #[repr(C)]
-    struct CGPoint {
-        x: f64,
-        y: f64,
-    }
-
     extern "C" {
         // Symbols resolve via the CoreGraphics/CoreFoundation frameworks already
         // linked by device_query (core-graphics / core-foundation) on macOS.
         fn CGEventSourceSecondsSinceLastEventType(state_id: i32, event_type: u32) -> f64;
-        fn CGEventCreate(source: *const c_void) -> *mut c_void;
-        fn CGEventGetLocation(event: *const c_void) -> CGPoint;
-        fn CFRelease(cf: *mut c_void);
     }
 
     /// Seconds since the last user input (keys / trackpad / mouse).
@@ -180,17 +128,155 @@ mod macos_perm_free {
         // kCGEventSourceStateCombinedSessionState = 0, kCGAnyInputEventType = -1
         unsafe { CGEventSourceSecondsSinceLastEventType(0, u32::MAX) }
     }
+}
 
-    pub fn cursor_position() -> Option<(i32, i32)> {
-        unsafe {
-            let event = CGEventCreate(std::ptr::null());
-            if event.is_null() {
-                return None;
-            }
-            let point = CGEventGetLocation(event);
-            CFRelease(event);
-            Some((point.x.round() as i32, point.y.round() as i32))
+#[cfg(windows)]
+fn windows_idle_seconds() -> Option<f64> {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+
+    let mut info = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    unsafe {
+        if !GetLastInputInfo(&mut info).as_bool() {
+            return None;
         }
+        let idle_ms = GetTickCount().wrapping_sub(info.dwTime);
+        Some(idle_ms as f64 / 1000.0)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_idle_seconds() -> Option<f64> {
+    let idle = macos_perm_free::seconds_since_last_input();
+    (idle >= 0.0).then_some(idle)
+}
+
+#[cfg(windows)]
+struct IdleProbe;
+
+#[cfg(windows)]
+impl IdleProbe {
+    fn new() -> Self {
+        Self
+    }
+
+    fn idle_seconds(&mut self) -> Option<f64> {
+        windows_idle_seconds()
+    }
+}
+
+#[cfg(target_os = "macos")]
+struct IdleProbe;
+
+#[cfg(target_os = "macos")]
+impl IdleProbe {
+    fn new() -> Self {
+        Self
+    }
+
+    fn idle_seconds(&mut self) -> Option<f64> {
+        macos_idle_seconds()
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct IdleProbe {
+    x11: Option<(x11rb::rust_connection::RustConnection, u32)>,
+    dbus: Option<dbus::blocking::Connection>,
+}
+
+#[cfg(target_os = "linux")]
+impl IdleProbe {
+    fn new() -> Self {
+        let x11 = x11rb::connect(None).ok().and_then(|(connection, screen_num)| {
+            let root = connection.setup().roots.get(screen_num)?.root;
+            Some((connection, root))
+        });
+        let dbus = dbus::blocking::Connection::new_session().ok();
+        Self { x11, dbus }
+    }
+
+    fn idle_seconds(&mut self) -> Option<f64> {
+        if is_wayland_session() {
+            if is_gnome_session() {
+                self.gnome_idle_seconds()
+            } else {
+                None
+            }
+        } else {
+            self.x11_idle_seconds().or_else(|| {
+                if is_gnome_session() {
+                    self.gnome_idle_seconds()
+                } else {
+                    None
+                }
+            })
+        }
+    }
+
+    fn gnome_idle_seconds(&self) -> Option<f64> {
+        use dbus::blocking::BlockingSender;
+
+        let connection = self.dbus.as_ref()?;
+        let mut message = dbus::Message::new_method_call(
+            "org.gnome.Mutter.IdleMonitor",
+            "/org/gnome/Mutter/IdleMonitor/Core",
+            "org.gnome.Mutter.IdleMonitor",
+            "GetIdletime",
+        )
+        .ok()?;
+        message.set_auto_start(false);
+        let reply = connection
+            .send_with_reply_and_block(message, Duration::from_millis(500))
+            .ok()?;
+        let idle_ms = reply.read1::<u64>().ok()?;
+        Some(idle_ms as f64 / 1000.0)
+    }
+
+    fn x11_idle_seconds(&self) -> Option<f64> {
+        use x11rb::protocol::screensaver::ConnectionExt as _;
+
+        let (connection, root) = self.x11.as_ref()?;
+        let info = connection
+            .screensaver_query_info(*root)
+            .ok()?
+            .reply()
+            .ok()?;
+        Some(info.ms_since_user_input as f64 / 1000.0)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn is_wayland_session() -> bool {
+    match std::env::var("XDG_SESSION_TYPE").as_deref() {
+        Ok("wayland") => true,
+        Ok("x11") => false,
+        _ => std::env::var_os("WAYLAND_DISPLAY").is_some(),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn is_gnome_session() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP")
+        .unwrap_or_default()
+        .split(':')
+        .any(|desktop| desktop.eq_ignore_ascii_case("gnome"))
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+struct IdleProbe;
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+impl IdleProbe {
+    fn new() -> Self {
+        Self
+    }
+
+    fn idle_seconds(&mut self) -> Option<f64> {
+        None
     }
 }
 
@@ -198,9 +284,6 @@ pub struct SignalCore {
     current: Mutex<MinuteBucket>,
     /// Completed buckets waiting for settle drain.
     pending: Mutex<Vec<MinuteBucket>>,
-    key_sequence_enabled: AtomicBool,
-    /// retention hours stored as atomic for purge command convenience
-    retention_hours: AtomicU64,
     foreground_started: AtomicBool,
 }
 
@@ -208,53 +291,22 @@ impl SignalCore {
     pub fn new() -> Self {
         let ts = minute_bucket_ts(now_unix());
         Self {
-            current: Mutex::new(MinuteBucket::new(ts, false)),
+            current: Mutex::new(MinuteBucket::new(ts)),
             pending: Mutex::new(Vec::new()),
-            key_sequence_enabled: AtomicBool::new(false),
-            retention_hours: AtomicU64::new(24),
             foreground_started: AtomicBool::new(false),
         }
     }
 
-    pub fn set_key_sequence_enabled(&self, enabled: bool) {
-        self.key_sequence_enabled.store(enabled, Ordering::SeqCst);
-        if !enabled {
-            if let Ok(mut cur) = self.current.lock() {
-                cur.key_sequence.clear();
-                cur.key_sequence_enabled = false;
-            }
-        }
-    }
-
-    pub fn key_sequence_enabled(&self) -> bool {
-        self.key_sequence_enabled.load(Ordering::SeqCst)
-    }
-
-    pub fn set_retention_hours(&self, hours: u64) {
-        self.retention_hours
-            .store(hours.max(1), Ordering::SeqCst);
-    }
-
-    pub fn retention_hours(&self) -> u64 {
-        self.retention_hours.load(Ordering::SeqCst)
-    }
-
     fn rotate_if_needed(&self, now_secs: i64) {
         let ts = minute_bucket_ts(now_secs);
-        let seq = self.key_sequence_enabled();
         let mut cur = self.current.lock().unwrap();
         if cur.minute_ts == ts {
-            if seq && !cur.key_sequence_enabled {
-                cur.key_sequence_enabled = true;
-            }
             return;
         }
         // Move old bucket to pending if it has any data or we crossed a minute
-        let old = std::mem::replace(&mut *cur, MinuteBucket::new(ts, seq));
+        let old = std::mem::replace(&mut *cur, MinuteBucket::new(ts));
         drop(cur);
         if old.foreground_sample_count > 0
-            || old.key_count > 0
-            || old.mouse_sample_count > 0
             || old.minute_ts > 0
         {
             self.pending.lock().unwrap().push(old);
@@ -273,41 +325,6 @@ impl SignalCore {
             *b.foreground_counts.entry(name.clone()).or_insert(0) += 1;
             b.foreground_sample_count += 1;
             b.latest_foreground = Some(name);
-        });
-    }
-
-    pub fn record_key(&self, key: &Keycode) {
-        let now = now_unix();
-        let seq_on = self.key_sequence_enabled();
-        self.with_current(now, |b| {
-            b.key_count += 1;
-            if seq_on {
-                b.key_sequence_enabled = true;
-                let offset_ms = ((now - b.minute_ts).max(0) as u32).saturating_mul(1000);
-                // Cap sequence length per minute to avoid memory blow-up
-                if b.key_sequence.len() < 10_000 {
-                    b.key_sequence.push(KeySequenceItem {
-                        t_ms: offset_ms,
-                        key: keycode_name(key),
-                    });
-                }
-            }
-        });
-    }
-
-    pub fn record_mouse_distance(&self, distance: f64, second_in_minute: usize) {
-        let now = now_unix();
-        self.with_current(now, |b| {
-            let d = if distance.is_finite() && distance >= 0.0 {
-                distance
-            } else {
-                0.0
-            };
-            b.mouse_distance_px += d;
-            b.mouse_sample_count += 1;
-            if second_in_minute < 60 {
-                b.mouse_seconds[second_in_minute] = Some(d);
-            }
         });
     }
 
@@ -336,12 +353,6 @@ impl SignalCore {
         serde_json::json!({
             "minute_ts": cur.minute_ts,
             "foreground_sample_count": cur.foreground_sample_count,
-            "key_count": cur.key_count,
-            "key_sequence_len": cur.key_sequence.len(),
-            "key_sequence_enabled": self.key_sequence_enabled(),
-            "mouse_distance_px": cur.mouse_distance_px,
-            "mouse_sample_count": cur.mouse_sample_count,
-            "retention_hours": self.retention_hours(),
             "pending_buckets": self.pending.lock().unwrap().len(),
         })
     }
@@ -361,221 +372,48 @@ pub fn start_foreground_sampling(signal: Arc<SignalCore>) {
     });
 }
 
-/// Keyboard + mouse sampling. Preserves legacy ActivityState.count semantics:
-/// - keys: 2s debounce
-/// - mouse: at most one count per 2s window if any movement
-pub fn start_input_sampling(
+/// Activity detection uses the OS idle clock and adds two seconds per active
+/// two-second sample. A minute is active at 15 seconds (`>= 8` active samples).
+/// X11 and GNOME Wayland are supported on Linux; unsupported desktops leave
+/// activity sampling off instead of guessing from keyboard/mouse events.
+pub fn start_activity_sampling(
     activity: Arc<Mutex<ActivityState>>,
-    signal: Arc<SignalCore>,
     started: Arc<AtomicBool>,
 ) {
     if started.swap(true, Ordering::SeqCst) {
         return;
     }
 
-    // Keyboard: edge-detect via get_keys at KEY_POLL_INTERVAL.
-    // Do NOT use DeviceEvents: its Windows backend busy-polls at 100us.
-    {
-        let activity = activity.clone();
-        let signal = signal.clone();
-        thread::spawn(move || {
-            let device_state = DeviceState::new();
-            let mut prev_keys: Vec<Keycode> = Vec::new();
-            loop {
-                thread::sleep(KEY_POLL_INTERVAL);
-                let keys = device_state.get_keys();
-                for key in &keys {
-                    if !prev_keys.contains(key) {
-                        signal.record_key(key);
-                        let mut s = activity.lock().unwrap();
-                        if s.key_debounce
-                            .is_none_or(|t| t.elapsed() > Duration::from_secs(2))
-                        {
-                            s.count += 1;
-                            s.key_debounce = Some(Instant::now());
-                        }
-                    }
-                }
-                prev_keys = keys;
-            }
-        });
-    }
-
-    // Mouse 1Hz displacement + legacy 2s movement gate
-    {
-        let activity = activity.clone();
-        let signal = signal.clone();
-        thread::spawn(move || {
-            let device_state = DeviceState::new();
-            let mut prev: Option<(i32, i32)> = None;
-            let mut last_sample_at = Instant::now();
-            let mut legacy_window_start = Instant::now();
-            let mut moved_in_legacy_window = false;
-
-            loop {
-                thread::sleep(Duration::from_secs(1));
-                let mouse = device_state.get_mouse();
-                let (x, y) = mouse.coords;
-                let now_instant = Instant::now();
-                let gap = now_instant.duration_since(last_sample_at).as_secs_f64();
-                last_sample_at = now_instant;
-
-                let distance = if gap > MOUSE_GAP_RESET_SECS {
-                    prev = Some((x, y));
-                    0.0
-                } else if let Some((px, py)) = prev {
-                    let dx = (x - px) as f64;
-                    let dy = (y - py) as f64;
-                    let d = (dx * dx + dy * dy).sqrt();
-                    prev = Some((x, y));
-                    if d > 0.0 {
-                        moved_in_legacy_window = true;
-                    }
-                    d
-                } else {
-                    prev = Some((x, y));
-                    0.0
-                };
-
-                let second = (now_unix() % 60) as usize;
-                signal.record_mouse_distance(distance, second);
-
-                // Legacy 2s gate
-                if legacy_window_start.elapsed() >= Duration::from_secs(2) {
-                    if moved_in_legacy_window {
-                        let mut s = activity.lock().unwrap();
-                        s.count += 1;
-                        s.last_cursor = (x, y);
-                    } else {
-                        let mut s = activity.lock().unwrap();
-                        s.last_cursor = (x, y);
-                    }
-                    moved_in_legacy_window = false;
-                    legacy_window_start = Instant::now();
-                }
-            }
-        });
-    }
-
-    eprintln!("[accessibility] input sampling started");
-}
-
-/// macOS fallback sampling while Accessibility is NOT granted (typically after
-/// an update swaps the bundle and TCC resets the grant). Keeps the busy/idle
-/// judgment alive with permission-free probes; key counts stay 0 until the
-/// full sampler takes over. The caller clears `active` once the full sampler
-/// starts to avoid double counting.
-#[cfg(target_os = "macos")]
-pub fn start_input_sampling_fallback(
-    activity: Arc<Mutex<ActivityState>>,
-    signal: Arc<SignalCore>,
-    active: Arc<AtomicBool>,
-) {
     thread::spawn(move || {
-        let mut prev: Option<(i32, i32)> = None;
-        let mut last_sample_at = Instant::now();
-        let mut legacy_window_start = Instant::now();
-        let mut moved_in_legacy_window = false;
-
+        let mut probe = IdleProbe::new();
+        if probe.idle_seconds().is_none() {
+            eprintln!("[activity] system idle unavailable; activity sampling disabled");
+            return;
+        }
+        activity.lock().unwrap().idle_available = true;
+        eprintln!("[activity] system idle sampling started");
         loop {
-            if !active.load(Ordering::SeqCst) {
-                break;
-            }
-            thread::sleep(Duration::from_secs(1));
-            if !active.load(Ordering::SeqCst) {
-                break;
-            }
-
-            // Input burst feed: mirrors the keyboard loop's 2s debounce, so a
-            // minute of typing/moving still clears the count >= 3 threshold.
-            if macos_perm_free::seconds_since_last_input() < 1.5 {
-                let mut s = activity.lock().unwrap();
-                if s.key_debounce
-                    .is_none_or(|t| t.elapsed() > Duration::from_secs(2))
-                {
-                    s.count += 1;
-                    s.key_debounce = Some(Instant::now());
-                }
-            }
-
-            // Cursor 1Hz displacement (same semantics as the full sampler).
-            let now_instant = Instant::now();
-            let gap = now_instant.duration_since(last_sample_at).as_secs_f64();
-            last_sample_at = now_instant;
-            let Some((x, y)) = macos_perm_free::cursor_position() else {
-                prev = None;
+            thread::sleep(IDLE_SAMPLE_INTERVAL);
+            let Some(idle_seconds) = probe.idle_seconds() else {
                 continue;
             };
-
-            let distance = if gap > MOUSE_GAP_RESET_SECS {
-                prev = Some((x, y));
-                0.0
-            } else if let Some((px, py)) = prev {
-                let dx = (x - px) as f64;
-                let dy = (y - py) as f64;
-                let d = (dx * dx + dy * dy).sqrt();
-                prev = Some((x, y));
-                if d > 0.0 {
-                    moved_in_legacy_window = true;
-                }
-                d
-            } else {
-                prev = Some((x, y));
-                0.0
-            };
-
-            let second = (now_unix() % 60) as usize;
-            signal.record_mouse_distance(distance, second);
-
-            // Legacy 2s movement gate
-            if legacy_window_start.elapsed() >= Duration::from_secs(2) {
+            if idle_seconds < IDLE_SAMPLE_INTERVAL.as_secs_f64() {
                 let mut s = activity.lock().unwrap();
-                if moved_in_legacy_window {
-                    s.count += 1;
-                }
-                moved_in_legacy_window = false;
-                legacy_window_start = Instant::now();
-                s.last_cursor = (x, y);
+                s.active_seconds = add_active_sample(s.active_seconds);
             }
         }
-        eprintln!("[accessibility] fallback input sampling stopped");
     });
 }
 
 // ---------- Tauri commands ----------
 
 #[tauri::command]
-pub fn set_signal_key_sequence_enabled(
-    enabled: bool,
-    signal: tauri::State<'_, Arc<SignalCore>>,
-) -> Result<(), String> {
-    signal.set_key_sequence_enabled(enabled);
-    Ok(())
-}
-
-#[tauri::command]
-pub fn set_signal_key_sequence_retention_hours(
-    hours: u64,
-    signal: tauri::State<'_, Arc<SignalCore>>,
-) -> Result<(), String> {
-    signal.set_retention_hours(hours);
-    Ok(())
-}
-
-#[tauri::command]
 pub fn get_signal_runtime_config(
     signal: tauri::State<'_, Arc<SignalCore>>,
 ) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({
-        "key_sequence_enabled": signal.key_sequence_enabled(),
-        "retention_hours": signal.retention_hours(),
         "snapshot": signal.debug_snapshot(),
     }))
-}
-
-#[tauri::command]
-pub fn purge_key_sequences(db: tauri::State<'_, db::Db>) -> Result<u64, String> {
-    db.purge_all_key_sequences().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -605,10 +443,6 @@ pub fn persist_drained(
             crate::log_error!("signal", "upsert_signal_minute failed: {}", e);
         }
     }
-    let hours = signal.retention_hours();
-    if let Err(e) = db.purge_key_sequences_older_than(hours) {
-        crate::log_error!("signal", "purge_key_sequences failed: {}", e);
-    }
     dominant_for_settle
 }
 
@@ -621,6 +455,13 @@ mod tests {
         assert_eq!(minute_bucket_ts(100), 60);
         assert_eq!(minute_bucket_ts(120), 120);
         assert_eq!(minute_bucket_ts(0), 0);
+    }
+
+    #[test]
+    fn two_second_idle_samples_add_two_active_seconds() {
+        assert_eq!(add_active_sample(0), 2);
+        assert_eq!(add_active_sample(14), 16);
+        assert_eq!(add_active_sample(60), 60);
     }
 
     #[test]
@@ -645,20 +486,20 @@ mod tests {
         // Force a bucket at t=0
         {
             let mut cur = core.current.lock().unwrap();
-            *cur = MinuteBucket::new(0, false);
-            cur.key_count = 3;
+            *cur = MinuteBucket::new(0);
+            cur.foreground_sample_count = 3;
         }
         // Simulate time jump by directly rotating via with_current on later ts
         // record into a later minute by manipulating now is hard; call rotate via drain path:
         {
             let mut cur = core.current.lock().unwrap();
-            let old = std::mem::replace(&mut *cur, MinuteBucket::new(60, false));
+            let old = std::mem::replace(&mut *cur, MinuteBucket::new(60));
             core.pending.lock().unwrap().push(old);
         }
         let drained = core.drain_completed(60);
         assert_eq!(drained.len(), 1);
         // persisted ts = bucket start + 60
         assert_eq!(drained[0].timestamp, 60);
-        assert_eq!(drained[0].key_count, 3);
+        assert_eq!(drained[0].foreground_sample_count, 3);
     }
 }
