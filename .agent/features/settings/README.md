@@ -21,7 +21,7 @@
 - SortableJS 用拖拽把手启动拖动，启用 `forceFallback`；输入框、按钮、滑块、开关和下拉控件不触发拖拽。
 - 顺序写入 Tauri Store 的 `settings_group_order`，Store 由 [settingsStore.ts](../../../src/app/lib/settingsStore.ts) 提供。读取时去重、移除未知键，并补齐缺少的核心卡。
 - 修改卡片集合时同步核心键与组件映射；保持排序归一化逻辑覆盖所有核心卡。
-- 媒体排除列表 500ms 防抖自动保存，「重置为默认」放在列表标题右侧。
+- 媒体排除列表是「视频/音乐也算活跃」的二级块，平铺在开关下方（缩进、无分隔线）；500ms 防抖自动保存，「重置为默认」在标题行右侧。
 - 自动保存与开关切换以控件状态反馈成功；失败时才弹错误提示。共用自动保存逻辑见 [useAutoSaveSetting.ts](../../../src/app/pages/settings/useAutoSaveSetting.ts)。
 
 ### 拖拽约束与回归验证
