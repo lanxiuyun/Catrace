@@ -70,12 +70,10 @@
   color: var(--ct-text-muted);
 }
 
-/* 卡内分组线：相邻两行之间自动画一条 hairline；从行切到内容块（更新详情）时给块加
-   .ct-settings-block，由块自己带上边线。不要再手插 <div class="ct-settings-divider" />——
-   手摆的线多一行就漏一条（语言/主题之间就漏过一条）。 */
-.ct-setting-row + .ct-setting-row,
-.ct-settings-block {
-  border-top: 0.0625rem solid var(--ct-border);
+/* SettingRow 默认在顶部渲染 HeroUI Separator；每个容器里的第一条不显示，
+   形成“行与行之间有线、最后一行后面没有线”的分组效果。 */
+.ct-settings-card .ct-setting-row-separator:first-of-type {
+  display: none;
 }
 
 /* ---------- 设置行 ---------- */

@@ -306,10 +306,6 @@
   padding-top: 0;
 }
 
-.ct-debug-row + .ct-debug-row {
-  border-top: 0.0625rem solid var(--ct-border);
-}
-
 .ct-debug-row.is-stack {
   flex-direction: column;
   align-items: stretch;

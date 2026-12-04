@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertDialog, Button, Switch, TextArea } from '@heroui/react'
+import { AlertDialog, Button, Separator, Switch, TextArea } from '@heroui/react'
 import {
   getMediaActiveEnabled,
   getMediaWhitelistText,
@@ -114,6 +114,7 @@ export function MediaSettingsCard() {
           <div className="ct-settings-hint">{t('settings.media.unsupportedPlatformHint')}</div>
         </>
       )}
+      <Separator elementType="hr" isDecorative />
       <div className="ct-settings-block">
         <ScreenActivitySetting />
       </div>
