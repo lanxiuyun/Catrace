@@ -208,20 +208,10 @@
 .ct-rest-settings .ct-rest-value { min-width: 2.5rem; text-align: right; font-size: 0.75rem; color: var(--ct-text-muted); font-variant-numeric: tabular-nums; }
 .ct-rest-background-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
-/* Shared setting rows. */
+/* Plugin installation group. */
 .ct-plugin-groups { display: flex; flex-direction: column; gap: 1rem; }
 .ct-plugin-group { padding: 1.125rem 1.25rem 1rem; background: var(--ct-surface); border-radius: 1.125rem; }
 .ct-plugin-group-title { margin: 0 0 0.375rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.02em; color: var(--ct-text-muted); }
-.ct-plugin-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 1.25rem; padding: 0.75rem 0; }
-.ct-plugin-row:first-of-type { padding-top: 0; }
-.ct-plugin-row.is-stack { flex-direction: column; align-items: stretch; gap: 0.5rem; }
-.ct-plugin-row-copy { display: flex; flex-direction: column; gap: 0.1875rem; flex: 1 1 auto; min-width: 0; }
-.ct-plugin-row-title { font-size: 0.875rem; font-weight: 600; color: var(--ct-text); }
-.ct-plugin-row-desc { font-size: 0.75rem; line-height: 1.5; color: var(--ct-text-muted); }
-.ct-plugin-row-control { display: flex; align-items: center; justify-content: flex-end; gap: 0.75rem; flex: 0 0 auto; min-width: 0; }
-.ct-plugin-row.is-stack .ct-plugin-row-control { width: 100%; justify-content: flex-start; }
-.ct-plugin-row-control.is-slider { flex: 0 1 20rem; }
-.ct-plugin-row-control.is-slider .rt-SliderRoot { flex: 1 1 auto; min-width: 0; }
 .ct-plugin-value { flex-shrink: 0; min-width: 4rem; padding: 0.125rem 0.5rem; border-radius: 0.375rem; background: var(--ct-surface-2); text-align: right; font-family: var(--ct-font-mono); font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ct-text); white-space: nowrap; }
 .ct-plugins-page .rt-SliderRoot, .ct-plugin-detail .rt-SliderRoot { --slider-track-size: 0.25rem; --slider-thumb-size: 0.9375rem; }
 /* 轨道保持中性灰，已选段用主题色：iOS / macOS 的滑块都靠这段填充读「当前值在区间里的位置」，
@@ -276,8 +266,6 @@
   .ct-market-tabs { flex: 1; }
   .ct-market-tabs .tabs__list { width: 100%; }
   .ct-market-tools { width: 100%; }
-  .ct-plugin-row { flex-direction: column; align-items: stretch; gap: 0.5rem; }
-  .ct-plugin-row-control.is-slider { flex: 1 1 auto; width: 100%; }
   .ct-market-installation dl > div { flex-direction: column; gap: 0.25rem; }
   .ct-market-installation dt { flex: auto; }
 }
