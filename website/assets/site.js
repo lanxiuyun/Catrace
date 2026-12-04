@@ -10,9 +10,9 @@ const indicator = document.querySelector('.scene-indicator');
 const transitions = new Map();
 const primaryContent = new Map(scenes.map((scene) => [scene, scene.querySelector('.demo-primary').innerHTML]));
 const messages = {
-  agent: ['已允许，继续工作吧。', '不用切回终端，也能处理这次请求。', '授权结果 · 交互演示'],
-  phone: ['顺手复制，接着登录。', '重要的信息，不必藏在另一个屏幕里。', '复制完成 · 交互演示'],
-  rest: ['好，忙完这一点再休息。', '可以推迟，也可以跳过。节奏由你决定。', '5 分钟后提醒 · 交互演示'],
+  agent: ['已允许本次请求', '授权结果已显示，任务可以继续执行。', '授权结果 · 交互演示'],
+  phone: ['验证码已复制', '实际使用时，点击后即可粘贴到登录页面。', '复制完成 · 交互演示'],
+  rest: ['已推迟 5 分钟', '本次提醒已处理，5 分钟后再次提醒。', '5 分钟后提醒 · 交互演示'],
 };
 const sequence = Object.keys(messages).flatMap((scene) => [
   { scene, resolved: false, hold: 3400 },
@@ -243,8 +243,8 @@ for (const button of desktop.querySelectorAll('[data-demo-action]')) {
     desktop.dataset.instant = String(event.detail === 0 || motion.matches);
     const action = button.dataset.demoAction;
     let message = messages[desktop.dataset.scene];
-    if (action === 'decline') message = ['好，这次不执行。', '请求已拒绝，继续手头的工作。', '已拒绝 · 交互演示'];
-    if (action === 'skip') message = ['好，这一轮不再提醒。', '什么时候休息，还是由你决定。', '跳过本次 · 交互演示'];
+    if (action === 'decline') message = ['已拒绝本次请求', '此次测试命令不会执行。', '已拒绝 · 交互演示'];
+    if (action === 'skip') message = ['已跳过本次提醒', '本轮不再提醒休息。', '跳过本次 · 交互演示'];
     const resolved = action !== 'reset';
     setResolved(resolved, message);
     frame = sequence.findIndex((item) => item.scene === desktop.dataset.scene) + Number(resolved);
