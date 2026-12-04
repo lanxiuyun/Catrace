@@ -32,7 +32,8 @@
 
     /* 导航交互态 */
     --ct-nav-hover: color-mix(in oklab, var(--foreground) 5%, transparent);
-    --ct-nav-active: var(--default);
+    /* 选中项：白色胶囊（深色主题下 HeroUI surface 自动落为深色浮层） */
+    --ct-nav-active: var(--surface);
 
     /* 文本 */
     --ct-text: var(--foreground);
