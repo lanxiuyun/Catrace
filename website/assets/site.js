@@ -5,6 +5,10 @@ const scenes = Array.from(document.querySelectorAll('.demo-scene'));
 const playButton = document.querySelector('.play-toggle');
 const status = document.getElementById('demo-status');
 const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const tabList = document.querySelector('.scene-tabs');
+const indicator = document.querySelector('.scene-indicator');
+const transitions = new Map();
+const primaryContent = new Map(scenes.map((scene) => [scene, scene.querySelector('.demo-primary').innerHTML]));
 const messages = {
   agent: ['已允许，继续工作吧。', '不用切回终端，也能处理这次请求。', '授权结果 · 交互演示'],
   phone: ['顺手复制，接着登录。', '重要的信息，不必藏在另一个屏幕里。', '复制完成 · 交互演示'],
@@ -22,32 +26,153 @@ let deadline = 0;
 let inView = false;
 let requested = !motion.matches;
 
-function setResolved(resolved, message = messages[desktop.dataset.scene]) {
+function durationFor(kind) {
+  if (motion.matches || desktop.dataset.instant === 'true') return 150;
+  return parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--${kind}-duration`));
+}
+
+function visualState(element) {
+  const style = getComputedStyle(element);
+  return { opacity: style.opacity, transform: style.transform };
+}
+
+function cancelTransition(element) {
+  transitions.get(element)?.cancel();
+  transitions.delete(element);
+  if (element.classList.contains('demo-primary')) {
+    delete element.dataset.moving;
+    element.closest('.demo-scene').querySelector('.action-origin')?.remove();
+  }
+}
+
+function animateElement(element, keyframes, duration, curve = '--ease-out') {
+  cancelTransition(element);
+  if (!element.animate) return;
+  const easing = getComputedStyle(document.documentElement).getPropertyValue(curve).trim();
+  const animation = element.animate(keyframes, { duration, easing });
+  transitions.set(element, animation);
+  if (element.classList.contains('demo-primary')) element.dataset.moving = 'true';
+  animation.onfinish = () => {
+    if (transitions.get(element) === animation) {
+      transitions.delete(element);
+      if (element.classList.contains('demo-primary')) {
+        delete element.dataset.moving;
+        element.closest('.demo-scene').querySelector('.action-origin')?.remove();
+      }
+    }
+  };
+  return animation;
+}
+
+function positionIndicator(animate = true) {
+  if (toolbar.hidden) return;
+  const tab = tabs.find((item) => item.getAttribute('aria-selected') === 'true');
+  const previous = indicator.hidden ? null : indicator.getBoundingClientRect();
+  const target = tab.getBoundingClientRect();
+  const origin = tabList.getBoundingClientRect();
+  const targetX = target.left - origin.left - tabList.clientLeft;
+  const targetY = target.top - origin.top - tabList.clientTop;
+  cancelTransition(indicator);
+  indicator.style.width = `${target.width / 16}rem`;
+  indicator.style.height = `${target.height / 16}rem`;
+  indicator.style.transform = `translate(${targetX}px, ${targetY}px)`;
+  indicator.hidden = false;
+  tabList.dataset.indicator = 'true';
+  if (!animate || !previous || motion.matches || desktop.dataset.instant === 'true') return;
+  const transformFor = (rect) => `translate(${rect.left - origin.left - tabList.clientLeft}px, ${rect.top - origin.top - tabList.clientTop}px) scale(${rect.width / target.width}, ${rect.height / target.height})`;
+  const left = Math.min(previous.left, target.left);
+  const right = Math.max(previous.right, target.right);
+  animateElement(indicator, [
+    { transform: transformFor(previous) },
+    { transform: transformFor({ left, top: target.top + target.height * .075, width: right - left, height: target.height * .85 }), offset: .45 },
+    { transform: indicator.style.transform },
+  ], durationFor('scene'), '--ease-in-out');
+}
+
+function setResolved(resolved, message = messages[desktop.dataset.scene], animate = true) {
   const scene = document.getElementById(`scene-${desktop.dataset.scene}`);
+  const primary = scene.querySelector('.demo-primary');
+  const reset = scene.querySelector('.demo-reset:not(.demo-primary)');
+  const actions = scene.querySelector('.notification-actions');
+  const changed = (primary.dataset.resolved === 'true') !== resolved || transitions.has(primary);
+  const previous = primary.getBoundingClientRect();
+  const previousStyle = visualState(primary);
+  const { backgroundColor, color, borderRadius } = getComputedStyle(primary);
+  cancelTransition(primary);
   desktop.dataset.resolved = String(resolved);
+  scene.dataset.resolved = String(resolved);
   scene.querySelector('.initial-state').setAttribute('aria-hidden', String(resolved));
   scene.querySelector('.success-state').setAttribute('aria-hidden', String(!resolved));
-  scene.querySelector('.notification-actions').inert = resolved;
-  scene.querySelector('.demo-reset').disabled = !resolved;
+  actions.inert = resolved;
+  reset.disabled = true;
+  reset.setAttribute('aria-hidden', 'true');
+  reset.style.visibility = 'hidden';
+  primary.dataset.resolved = String(resolved);
+  primary.dataset.demoAction = resolved ? 'reset' : 'complete';
+  primary.classList.toggle('demo-reset', resolved);
+  primary.innerHTML = resolved ? reset.innerHTML : primaryContent.get(scene);
+  if (resolved) scene.append(primary);
+  else actions.prepend(primary);
+  if (changed && animate) {
+    const target = primary.getBoundingClientRect();
+    const targetStyle = getComputedStyle(primary);
+    const quiet = motion.matches || desktop.dataset.instant === 'true';
+    const animation = animateElement(primary, quiet ? [
+      { opacity: .5 }, { opacity: 1 },
+    ] : [
+      { transform: `translate(${previous.left - target.left}px, ${previous.top - target.top}px) scale(${previous.width / target.width}, ${previous.height / target.height})`, opacity: previousStyle.opacity, backgroundColor, color, borderRadius },
+      { transform: 'none', opacity: 1, backgroundColor: targetStyle.backgroundColor, color: targetStyle.color, borderRadius: targetStyle.borderRadius },
+    ], durationFor('feedback'), '--ease-drawer');
+    if (animation && !quiet) {
+      const origin = document.createElement('span');
+      const bounds = scene.getBoundingClientRect();
+      origin.className = 'action-origin';
+      origin.setAttribute('aria-hidden', 'true');
+      origin.style.left = `${(previous.left - bounds.left - scene.clientLeft) / 16}rem`;
+      origin.style.top = `${(previous.top - bounds.top - scene.clientTop) / 16}rem`;
+      origin.style.width = `${previous.width / 16}rem`;
+      origin.style.height = `${previous.height / 16}rem`;
+      origin.addEventListener('click', (event) => primary.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: event.detail })));
+      scene.append(origin);
+    }
+  }
   scene.querySelector('.success-state h3').textContent = message[0];
   scene.querySelector('.success-state p').textContent = message[1];
   scene.querySelector('.result-note').textContent = message[2];
 }
 
 function setScene(name, resolved = false) {
+  const previousIndex = scenes.findIndex((scene) => scene.dataset.active === 'true');
+  const nextIndex = scenes.findIndex((scene) => scene.id === `scene-${name}`);
+  const changed = previousIndex !== nextIndex;
+  const snapshots = changed ? scenes.map(visualState) : [];
+  const direction = nextIndex > previousIndex ? 1 : -1;
   desktop.dataset.scene = name;
-  for (const scene of scenes) {
+  for (const [index, scene] of scenes.entries()) {
     const active = scene.id === `scene-${name}`;
     scene.dataset.active = String(active);
     scene.setAttribute('aria-hidden', String(!active));
     scene.inert = !active;
+    if (changed) {
+      const quiet = motion.matches || desktop.dataset.instant === 'true';
+      const current = snapshots[index];
+      const start = quiet ? { opacity: current.opacity } : current;
+      const end = quiet ? { opacity: active ? 1 : 0 } : { opacity: active ? 1 : 0, transform: active ? 'none' : `translateX(${-direction * 1.5}rem)` };
+      if (active && Number(current.opacity) === 0 && !quiet) start.transform = `translateX(${direction * 1.5}rem)`;
+      animateElement(scene, quiet ? [start, end] : active ? [
+        start, { ...start, offset: .5 }, end,
+      ] : [
+        start, { ...end, offset: .3 }, end,
+      ], durationFor('scene'), '--ease-in-out');
+    }
   }
   for (const tab of tabs) {
     const active = tab.dataset.sceneButton === name;
     tab.setAttribute('aria-selected', String(active));
     tab.tabIndex = active ? 0 : -1;
   }
-  setResolved(resolved);
+  setResolved(resolved, messages[name], !changed);
+  positionIndicator(changed);
 }
 
 function pauseTimer() {
@@ -127,7 +252,7 @@ for (const button of desktop.querySelectorAll('[data-demo-action]')) {
     status.textContent = resolved ? `${message[0]} ${message[2]}` : '已重置当前演示。';
     // Keep keyboard focus inside the newly visible state, not its inert predecessor.
     const scene = button.closest('.demo-scene');
-    const target = scene.querySelector(resolved ? '.demo-reset' : '.demo-primary');
+    const target = scene.querySelector('.demo-primary');
     target.focus({ preventScroll: true });
   });
 }
@@ -140,20 +265,37 @@ playButton.addEventListener('click', (event) => {
 });
 document.addEventListener('visibilitychange', syncPlayback);
 motion.addEventListener('change', () => {
+  for (const element of transitions.keys()) cancelTransition(element);
   desktop.dataset.instant = String(motion.matches);
-  if (motion.matches) stopForInteraction();
+  if (motion.matches) {
+    stopForInteraction();
+    desktop.dataset.entered = 'true';
+    for (const element of document.querySelectorAll('.reveal-pending')) element.classList.add('is-visible');
+  }
+  positionIndicator(false);
 });
 
 setScene('agent');
 desktop.dataset.instant = String(motion.matches);
 desktop.dataset.autoplay = String(requested);
 toolbar.hidden = false;
+positionIndicator(false);
+window.addEventListener('resize', () => {
+  for (const element of transitions.keys()) cancelTransition(element);
+  positionIndicator(false);
+});
+if (document.fonts) document.fonts.ready.then(() => positionIndicator(false));
 
 if ('IntersectionObserver' in window) {
   desktop.dataset.entered = String(motion.matches);
   const demoObserver = new IntersectionObserver((entries) => {
     inView = entries[0].isIntersecting && entries[0].intersectionRatio >= .25;
-    if (inView) desktop.dataset.entered = 'true';
+    if (inView && desktop.dataset.entered === 'false') {
+      const stack = document.querySelector('.notification-stack');
+      const start = visualState(stack);
+      desktop.dataset.entered = 'true';
+      animateElement(stack, [start, { opacity: 1, transform: 'none' }], durationFor('scene'));
+    }
     syncPlayback();
   }, { threshold: .25 });
   demoObserver.observe(desktop);

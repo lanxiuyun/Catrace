@@ -69,6 +69,7 @@
 
           <div class="notification-stack">
             <div class="stack-sheet sheet-back" aria-hidden="true"></div><div class="stack-sheet sheet-front" aria-hidden="true"></div>
+            <div class="notification-frame" aria-hidden="true"></div>
 
             <article class="demo-scene" id="scene-agent" role="tabpanel" aria-labelledby="tab-agent" data-active="true" aria-hidden="false">
               <div class="notification-heading"><span class="app-icon agent-icon"><svg aria-hidden="true"><use href="#i-agent"/></svg></span><div><strong>Claude Code</strong><span>你的项目 / 权限审批</span></div><span class="notification-time">刚刚</span></div>
@@ -109,7 +110,7 @@
         </div>
 
         <div class="demo-toolbar" hidden>
-          <div class="scene-tabs" role="tablist" aria-label="选择演示场景"><button id="tab-agent" type="button" role="tab" aria-selected="true" aria-controls="scene-agent" tabindex="0" data-scene-button="agent"><svg aria-hidden="true"><use href="#i-agent"/></svg>AI 协作</button><button id="tab-phone" type="button" role="tab" aria-selected="false" aria-controls="scene-phone" tabindex="-1" data-scene-button="phone"><svg aria-hidden="true"><use href="#i-message"/></svg>手机消息</button><button id="tab-rest" type="button" role="tab" aria-selected="false" aria-controls="scene-rest" tabindex="-1" data-scene-button="rest"><svg aria-hidden="true"><use href="#i-cup"/></svg>休息提醒</button></div>
+          <div class="scene-tabs" role="tablist" aria-label="选择演示场景"><span class="scene-indicator" aria-hidden="true" hidden></span><button id="tab-agent" type="button" role="tab" aria-selected="true" aria-controls="scene-agent" tabindex="0" data-scene-button="agent"><svg aria-hidden="true"><use href="#i-agent"/></svg>AI 协作</button><button id="tab-phone" type="button" role="tab" aria-selected="false" aria-controls="scene-phone" tabindex="-1" data-scene-button="phone"><svg aria-hidden="true"><use href="#i-message"/></svg>手机消息</button><button id="tab-rest" type="button" role="tab" aria-selected="false" aria-controls="scene-rest" tabindex="-1" data-scene-button="rest"><svg aria-hidden="true"><use href="#i-cup"/></svg>休息提醒</button></div>
           <button class="play-toggle" type="button" aria-label="播放演示"><span class="play-glyph" aria-hidden="true">▶</span><span class="play-label">播放演示</span></button>
         </div>
         <p class="demo-disclaimer">交互演示 · 不执行命令、不读写剪贴板、不设置实际提醒。你也可以点击小窗亲自试试。</p>
