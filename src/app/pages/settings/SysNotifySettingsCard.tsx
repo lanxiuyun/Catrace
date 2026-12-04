@@ -9,8 +9,8 @@ import {
 } from '../../../api/tauri'
 import { useT } from '../../i18n'
 import { showToast } from '../../ui/toast'
-import { SettingRow } from './SettingRow'
-import { SettingsCard } from './SettingsCard'
+import { PreferenceRow } from './PreferenceRow'
+import { PreferenceCard } from './PreferenceCard'
 
 /** 系统通知：转发开关、接管开关、权限状态与授权提示。 */
 export function SysNotifySettingsCard() {
@@ -105,8 +105,8 @@ export function SysNotifySettingsCard() {
   })()
 
   return (
-    <SettingsCard label={t('settings.groups.sysNotify')}>
-      <SettingRow title={t('settings.sysNotify.forwardTitle')} desc={t('settings.sysNotify.forwardDesc')}>
+    <PreferenceCard label={t('settings.groups.sysNotify')}>
+      <PreferenceRow title={t('settings.sysNotify.forwardTitle')} desc={t('settings.sysNotify.forwardDesc')}>
         <div className="ct-settings-side">
           <Chip color={accessView.color} size="sm" variant="soft">
             {accessView.label}
@@ -122,11 +122,11 @@ export function SysNotifySettingsCard() {
             </Switch.Content>
           </Switch>
         </div>
-      </SettingRow>
+      </PreferenceRow>
 
       {enabled && (
         <>
-          <SettingRow
+          <PreferenceRow
             title={t('settings.sysNotify.takeoverTitle')}
             desc={t('settings.sysNotify.takeoverDesc')}
           >
@@ -139,7 +139,7 @@ export function SysNotifySettingsCard() {
                 <Switch.Control><Switch.Thumb /></Switch.Control>
               </Switch.Content>
             </Switch>
-          </SettingRow>
+          </PreferenceRow>
         </>
       )}
 
@@ -159,6 +159,6 @@ export function SysNotifySettingsCard() {
           </div>
         </>
       )}
-    </SettingsCard>
+    </PreferenceCard>
   )
 }

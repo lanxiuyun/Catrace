@@ -9,8 +9,8 @@ import {
 import { useT } from '../../i18n'
 import { getSettingsStore } from '../../lib/settingsStore'
 import { showToast } from '../../ui/toast'
-import { SettingRow } from './SettingRow'
-import { SettingsCard } from './SettingsCard'
+import { PreferenceRow } from './PreferenceRow'
+import { PreferenceCard } from './PreferenceCard'
 
 const RETENTION_OPTIONS = [
   { label: '1h', value: '1' },
@@ -107,8 +107,8 @@ export function SignalSettingsCard() {
   }
 
   return (
-    <SettingsCard label={t('settings.groups.signal')}>
-      <SettingRow title={t('settings.signal.keySeqTitle')} desc={t('settings.signal.keySeqDesc')}>
+    <PreferenceCard label={t('settings.groups.signal')}>
+      <PreferenceRow title={t('settings.signal.keySeqTitle')} desc={t('settings.signal.keySeqDesc')}>
         <Switch
           isSelected={enabled}
           isDisabled={loading || !ready}
@@ -119,9 +119,9 @@ export function SignalSettingsCard() {
             <Switch.Control><Switch.Thumb /></Switch.Control>
           </Switch.Content>
         </Switch>
-      </SettingRow>
+      </PreferenceRow>
 
-      <SettingRow
+      <PreferenceRow
         title={t('settings.signal.retentionTitle')}
         desc={t('settings.signal.retentionDesc')}
       >
@@ -146,13 +146,13 @@ export function SignalSettingsCard() {
             </ListBox>
           </Select.Popover>
         </Select>
-      </SettingRow>
+      </PreferenceRow>
 
-      <SettingRow title={t('settings.signal.purgeTitle')} desc={t('settings.signal.purgeDesc')}>
+      <PreferenceRow title={t('settings.signal.purgeTitle')} desc={t('settings.signal.purgeDesc')}>
         <Button variant="danger-soft" onClick={onPurge}>
           {t('settings.signal.purgeBtn')}
         </Button>
-      </SettingRow>
-    </SettingsCard>
+      </PreferenceRow>
+    </PreferenceCard>
   )
 }

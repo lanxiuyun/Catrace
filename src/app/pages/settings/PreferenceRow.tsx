@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Separator } from '@heroui/react'
 
-export function SettingRow({
+export function PreferenceRow({
   title,
   desc,
   children,
