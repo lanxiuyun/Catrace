@@ -53,12 +53,10 @@
   height: 100%;
   min-width: 0;
   background: var(--ct-card-bg);
-  border: 0.0625rem solid var(--ct-border-card);
   border-radius: 1.125rem;
   box-shadow: var(--ct-shadow-card);
   transition:
     opacity 0.15s ease,
-    border-color 0.15s ease,
     box-shadow 0.15s ease;
 }
 

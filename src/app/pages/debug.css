@@ -68,7 +68,6 @@
   box-shadow: none;
   min-width: 0;
   background: var(--ct-card-bg);
-  border: 0.0625rem solid var(--ct-border-card);
   border-radius: 1.25rem;
 }
 

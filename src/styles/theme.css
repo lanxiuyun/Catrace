@@ -23,8 +23,8 @@
     --ct-bg: var(--background);
     --ct-surface: var(--surface);
     --ct-surface-2: var(--surface-secondary);
-    /* 卡片底：浅色 #111 定稿（比纯白稍灰一档，和页面底色拉开层次）；
-     深色 #101010 —— 见文件下方的深色副本块。对 HeroUI surface 的有意偏离。 */
+    /* 卡片底：浅色 #fbfbfb（比纯白稍灰一档，和页面底色拉开层次）；
+     深色沿用 HeroUI surface，见文件下方的深色副本块。 */
     --ct-card-bg: #fbfbfb;
     --ct-border: var(--border);
     --ct-border-strong: color-mix(in oklab, var(--foreground) 14%, transparent);
@@ -67,12 +67,11 @@
         var(--surface-shadow), 0 0.75rem 2rem -0.5rem rgba(0, 0, 0, 0.16);
 }
 
-/* 深色副本：卡片底定稿为 #101010（中性深灰，比 HeroUI surface #18181b 更沉）。
-   输入框等 field 底抬到次级表面（oklch(0.257 …) ≈ #2c2c30）：HeroUI 深色默认
-   #18181b 相对这张卡只亮 8/255，且深色 field-shadow 是透明的，衬不出来；
+/* 深色副本：卡片底沿用 HeroUI surface，和页面底拉开层次。
+   输入框等 field 底抬到次级表面：HeroUI 深色 field-shadow 是透明的，
    抬一档后和浅色"field 比卡亮"的层次关系一致（浅色：页面 < 卡 #fbfbfb < 输入框白）。 */
 [data-theme="dark"] {
-    --ct-card-bg: #101010;
+    --ct-card-bg: var(--surface);
     --field-background: var(--surface-secondary);
 }
 
