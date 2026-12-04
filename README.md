@@ -94,6 +94,11 @@ Windows / macOS / Linux，可开机自启，装上即用。插件无需编译，
 
 **[下载最新版本](https://github.com/lanxiuyun/Catrace/releases/latest)**
 
+对于AOSC OS用户，可直接使用以下命令安装：
+```
+oma install catrace
+```
+
 ## 怎么判断你是否活跃
 
 - 首次碰到键鼠时开始计时
