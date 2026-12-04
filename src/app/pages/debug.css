@@ -352,17 +352,6 @@
 
 /* ---------- Event SDK 里的控件 ---------- */
 
-/* 全宽面板下令牌框不该跟着拉长：26 位令牌给到 24rem 就够看，再宽只是空 */
-.ct-debug-token-input {
-  flex: 0 1 24rem;
-  min-width: 8rem;
-}
-
-.ct-debug-token-input input {
-  font-family: var(--ct-font-mono);
-  font-size: 0.75rem;
-}
-
 .ct-debug-code {
   display: inline-block;
   max-width: 100%;

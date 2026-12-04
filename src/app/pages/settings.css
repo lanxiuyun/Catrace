@@ -198,13 +198,6 @@
   margin-top: 0.5rem;
 }
 
-/* 进程名列表用等宽字体：一行一个 exe，对齐后更好扫 */
-.ct-settings-card .rt-TextAreaInput {
-  font-family: var(--ct-font-mono);
-  font-size: 0.75rem;
-  line-height: 1.7;
-}
-
 /* ---------- 链接卡 ---------- */
 .ct-link-list {
   display: flex;

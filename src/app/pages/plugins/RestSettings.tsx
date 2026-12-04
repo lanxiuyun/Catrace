@@ -26,7 +26,6 @@ function SettingMinutes({
   return (
     <>
       <NumberField
-        className="ct-rest-number"
         value={value}
         minValue={min}
         maxValue={max}
@@ -192,7 +191,6 @@ export function RestSettings({
           title={t('plugins.rest.modeTitle')}
           control={
             <Select
-              className="ct-plugin-select"
               aria-label={t('plugins.rest.modeTitle')}
               value={mode}
               onChange={(value) => { if (value != null) onChangeMode(String(value) as ReminderMode) }}

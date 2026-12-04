@@ -124,7 +124,6 @@ export function EventSdkCard() {
         </div>
         <div className="ct-debug-row-control">
           <Input
-            className="ct-debug-token-input"
             fullWidth
             readOnly
             value={showToken ? token : maskedToken}

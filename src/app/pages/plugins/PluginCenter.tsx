@@ -379,7 +379,6 @@ export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, c
             </Tabs>
             <div className="ct-market-tools">
               <SearchField
-                className="ct-market-search"
                 value={query}
                 onChange={setQuery}
                 aria-label={t('pluginsCenter.searchPlaceholder')}
