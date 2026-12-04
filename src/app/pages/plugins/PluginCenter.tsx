@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Tooltip, AlertDialog, Button, Card, SearchField, Separator, Switch, Tabs } from '@heroui/react'
+import { Alert, Tooltip, AlertDialog, Button, Card, SearchField, Separator, Switch, Tabs } from '@heroui/react'
 import {
   Armchair, ArrowDownToLine, ArrowUpCircle, Check, ChevronLeft, ChevronRight, CircleAlert,
   FolderOpen, LoaderCircle, Plug, RefreshCw, Search, Trash2,
@@ -403,8 +403,24 @@ export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, c
             </div>
           </div>
 
-          {data.localError && <div className="ct-market-error" role="alert"><CircleAlert size={18} aria-hidden="true" /><div><strong>{t('pluginMarket.localFailed')}</strong><p>{data.localError}</p></div><Button size="sm" variant="tertiary" onClick={() => void data.refreshLocal()} isDisabled={data.loadingLocal}>{t('pluginMarket.retry')}</Button></div>}
-          {tab === 'discover' && data.remoteError && <div className="ct-market-error" role="alert"><CircleAlert size={18} aria-hidden="true" /><div><strong>{t('pluginMarket.remoteFailed')}</strong><p>{data.remoteError}</p><p>{t('pluginMarket.offlineHint')}</p>{!data.mirror && !data.source.startsWith('https://gitee.com/') && <p>{t('pluginMarket.mirrorSuggestion')}</p>}</div><Button size="sm" variant="tertiary" onClick={() => void data.refreshRemote()} isDisabled={busy || data.loadingRemote}>{t('pluginMarket.retry')}</Button></div>}
+          {data.localError && <Alert status="danger">
+            <Alert.Indicator><CircleAlert size={18} aria-hidden="true" /></Alert.Indicator>
+            <Alert.Content className="ct-market-error-content">
+              <Alert.Title>{t('pluginMarket.localFailed')}</Alert.Title>
+              <Alert.Description>{data.localError}</Alert.Description>
+            </Alert.Content>
+            <Button size="sm" variant="tertiary" onClick={() => void data.refreshLocal()} isDisabled={data.loadingLocal}>{t('pluginMarket.retry')}</Button>
+          </Alert>}
+          {tab === 'discover' && data.remoteError && <Alert status="danger">
+            <Alert.Indicator><CircleAlert size={18} aria-hidden="true" /></Alert.Indicator>
+            <Alert.Content className="ct-market-error-content">
+              <Alert.Title>{t('pluginMarket.remoteFailed')}</Alert.Title>
+              <Alert.Description>{data.remoteError}</Alert.Description>
+              <Alert.Description>{t('pluginMarket.offlineHint')}</Alert.Description>
+              {!data.mirror && !data.source.startsWith('https://gitee.com/') && <Alert.Description>{t('pluginMarket.mirrorSuggestion')}</Alert.Description>}
+            </Alert.Content>
+            <Button size="sm" variant="tertiary" onClick={() => void data.refreshRemote()} isDisabled={busy || data.loadingRemote}>{t('pluginMarket.retry')}</Button>
+          </Alert>}
 
           <section className="ct-market-grid" aria-label={t(tab === 'discover' ? 'pluginMarket.discover' : 'pluginMarket.myPlugins')} aria-busy={tab === 'discover' ? data.loadingRemote : data.loadingLocal}>
             {(tab === 'discover' ? data.loadingRemote && !data.repository : data.loadingLocal && data.installed.length === 0) ? (
@@ -451,7 +467,13 @@ export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, c
                 </Switch> : installButton(selected)}</div>
                 <p className="ct-plugin-detail-description">{selected.description || t('plugins.external.noDescription')}</p>
               </header>
-              {selectedError && <div className="ct-market-error" role="alert"><CircleAlert size={17} aria-hidden="true" /><div><strong>{t('pluginMarket.needsAttention')}</strong><p>{selectedError}</p></div></div>}
+              {selectedError && <Alert status="danger">
+                <Alert.Indicator><CircleAlert size={17} aria-hidden="true" /></Alert.Indicator>
+                <Alert.Content className="ct-market-error-content">
+                  <Alert.Title>{t('pluginMarket.needsAttention')}</Alert.Title>
+                  <Alert.Description>{selectedError}</Alert.Description>
+                </Alert.Content>
+              </Alert>}
               <div className="ct-plugin-detail-body" key={selected.id}>
                 {selected.builtin ? children : selected.installed ? <>
                   {selectedEnabled && !selectedError && <ExternalPluginSettings id={selected.id} hasSettings={selected.installed.info.hasSettings} contentMtimeMs={selected.installed.info.contentMtimeMs} />}
