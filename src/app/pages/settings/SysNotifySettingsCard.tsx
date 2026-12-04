@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Button, Chip, Switch } from '@heroui/react'
+import { Alert, Button, Chip, Switch } from '@heroui/react'
+import { TriangleAlert } from 'lucide-react'
 import {
   getNotificationForwardStatus,
   openNotificationPermissionSettings,
@@ -144,20 +145,21 @@ export function SysNotifySettingsCard() {
       )}
 
       {showAccessHint && (
-        <>
-          <div className="ct-settings-denied">
-            <span>{t('settings.sysNotify.deniedHint')}</span>
-            <Button
-              size="sm"
-              variant="tertiary"
-              onClick={() => {
-                void openNotificationPermissionSettings().catch(() => {})
-              }}
-            >
-              {t('settings.sysNotify.openSystemSettings')}
-            </Button>
-          </div>
-        </>
+        <Alert status="warning" className="mt-3">
+          <Alert.Indicator><TriangleAlert size={16} aria-hidden="true" /></Alert.Indicator>
+          <Alert.Content>
+            <Alert.Description>{t('settings.sysNotify.deniedHint')}</Alert.Description>
+          </Alert.Content>
+          <Button
+            size="sm"
+            variant="tertiary"
+            onClick={() => {
+              void openNotificationPermissionSettings().catch(() => {})
+            }}
+          >
+            {t('settings.sysNotify.openSystemSettings')}
+          </Button>
+        </Alert>
       )}
     </PreferenceCard>
   )

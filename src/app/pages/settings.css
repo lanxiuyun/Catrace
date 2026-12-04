@@ -134,20 +134,6 @@
   line-height: 1.5;
 }
 
-.ct-settings-denied {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-top: 0.75rem;
-  padding: 0.625rem 0.75rem;
-  border: 0.0625rem solid var(--ct-error);
-  border-radius: 0.75rem;
-  background: var(--ct-error-soft);
-  color: var(--ct-error-strong);
-  font-size: 0.75rem;
-}
-
 /* ---------- 媒体排除列表 ---------- */
 /* 视频/音乐开关的二级设置：平铺在父行下方，靠缩进和字号降级表达从属关系，不加分隔线；
    下方「屏幕状态」仍由 .ct-settings-block 画出同级分隔线。 */
