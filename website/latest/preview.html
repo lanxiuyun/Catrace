@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>本地更新说明预览</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #20252d;
+      --muted: #727a86;
+      --line: #d7dce2;
+      --accent: #7757d8;
+      --paper: #fff;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--paper); color: var(--ink); font: 14px/1.55 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif; }
+    main { padding: 0; }
+    .timeline { position: relative; display: grid; gap: 1rem; margin: 0; padding: 0 0 0 .75rem; list-style: none; }
+    .timeline::before { content: ""; position: absolute; top: .45rem; bottom: .45rem; left: 1.17rem; width: 2px; background: var(--line); }
+    .item { position: relative; min-height: 3.5rem; padding: 0 0 0 1.5rem; }
+    .item::before { content: ""; position: absolute; top: .2rem; left: 0; width: .9rem; height: .9rem; border: 2px solid var(--paper); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .time { margin: 0; color: var(--muted); font: 600 .9rem/1.55 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif; letter-spacing: 0; }
+    .text { margin: 0; font-size: .9rem; line-height: 1.55; }
+    .details { display: grid; gap: .45rem; margin: .45rem 0 0; padding-left: 1rem; color: var(--muted); font-size: .82rem; line-height: 1.5; }
+    @media (max-width: 22rem) { .text { font-size: .84rem; } .details { font-size: .78rem; } }
+    /* 说明页嵌在更新卡片 iframe 里，是独立文档，宿主的全局滚动条样式进不来：
+       用和宿主一致的内部滚动条（细滑块、透明轨道、没有原生箭头按钮）。 */
+    *::-webkit-scrollbar { width: .5rem; height: .5rem; }
+    *::-webkit-scrollbar-track,
+    *::-webkit-scrollbar-corner { background: transparent; }
+    *::-webkit-scrollbar-thumb {
+      background-color: rgba(0, 0, 0, .2);
+      background-clip: content-box;
+      border: .125rem solid transparent;
+      border-radius: 999px;
+    }
+    *::-webkit-scrollbar-thumb:hover { background-color: rgba(0, 0, 0, .35); }
+  </style>
+</head>
+<body>
+  <main>
+    <ol class="timeline" aria-label="版本更新说明">
+      <li class="item">
+        <div class="time">26.12.1 - 媒体排除列表收进二级设置，Linux 桌面菜单显示中文描述。</div>
+        <ul class="details">
+          <li>「视频/音乐也算活跃」的排除列表改为开关下方的二级块，标题行直接显示当前排除了几个进程，看起来更清爽。</li>
+          <li>重置排除列表改用应用内确认弹窗，不再弹出系统对话框；重置后输入框会回到默认列表。</li>
+          <li>补充简体的 Linux 桌面入口文件，Linux 应用菜单里能正确显示 Catrace 的名称和中文描述。</li>
+        </ul>
+      </li>
+      <li class="item">
+        <div class="time">26.11.26 - Windows 支持按屏幕状态判定是否活跃。</div>
+        <ul class="details">
+          <li>Windows 下除了键鼠和媒体播放，还会参考锁屏和熄屏状态：锁屏或显示器关闭时不计为活跃。</li>
+          <li>设置页在 Windows 不再显示「当前平台不支持」，屏幕活动判定在所有平台都可用。</li>
+        </ul>
+      </li>
+      <li class="item">
+        <div class="time">26.11.21 - 设置页和插件卡片样式统一，深色模式显示更自然。</div>
+        <ul class="details">
+          <li>久坐提醒设置的三组卡片换成统一外观，分组标题移到卡片外，行标题和说明文字的字号、间距对齐统一。</li>
+          <li>设置页、概览活动记录、调试面板和插件卡片统一为同一套卡片样式；应用内卡片底色统一，深色模式下不再出现刺眼的亮白卡片。</li>
+          <li>主窗口背景统一，并跟随深浅主题一起切换。</li>
+          <li>统计卡片改用同一套卡片组件，统计的蓝色渐变保留；插件卡片恢复悬停反馈。</li>
+          <li>全屏提醒预览去掉预览图下方多余的提示行。</li>
+          <li>全屏背景图的「更换」按钮改为次要样式，不再和「清除背景」抢主次。</li>
+          <li>设置页的下拉框、输入框和开关补齐读屏标签，用屏幕阅读器时能正确念出控件名称。</li>
+          <li>应用内所有颜色和字体统一取自 HeroUI 主题，深浅模式自动跟随；状态色（成功/提醒/错误）和强调色随主题变化，深色下卡片更深、输入框和步进器保持清晰可见。</li>
+        </ul>
+      </li>
+      <li class="item">
+        <div class="time">26.11.17 - 插件中心支持一键升级，应用新版本改到设置页提示。</div>
+        <ul class="details">
+          <li>已安装插件有新版本时，卡片上直接显示「当前版本 → 新版本」，点「更新」就能升级，不用先卸载再安装；插件原来的设置和开关状态都会保留。</li>
+          <li>正在运行的插件更新后会自动用新版本重启；如果重启失败会提示关闭再开启，不会误报「更新失败」。</li>
+          <li>「更新」按钮放在插件启动开关旁边，打开插件时就能顺手升级；插件名和版本不会被按钮挤到换行。</li>
+          <li>打开插件中心先显示上次的插件列表，后台再拉取最新信息；刚拉取过的目录短时间内不会重复请求，减少被仓库线路限流。</li>
+          <li>被限流时会提示「插件仓库线路被限流（HTTP 429），稍后重试即可」，已安装插件不受影响。</li>
+          <li>应用有新版本时，左侧「设置」图标右下角显示红点，设置页「软件版本」一栏直接显示「当前版本 → 新版本」，不再弹出右下角更新提示卡片。</li>
+          <li>修复刷新插件详情页后向下滚动时，顶部栏没有背景、也不显示插件名的问题。</li>
+        </ul>
+      </li>
+      <li class="item">
+        <div class="time">26.11.16 - 提醒卡片、插件界面和设置页统一换新，旧插件需要重新安装。</div>
+        <ul class="details">
+          <li>提醒小窗、全屏提醒和所有提示卡片改用 React 渲染，卡片顶端统一标题栏和关闭按钮，外观和操作保持原样。</li>
+          <li>外部插件界面改成 React：插件设置页和宿主用同一套控件、圆角和配色；升级后旧插件需要到插件中心卸载再重新安装一次。</li>
+          <li>设置页、插件中心、概览和调试页的按钮、开关、弹窗与输入框全部统一换新，通知提醒卡片按钮、滑块悬停反馈也一起调整。</li>
+          <li>久坐提醒设置改成分组卡片，可直接预览全屏提醒效果；修复输入框文字看不清和顶部留白过多。</li>
+          <li>插件中心刷新按钮按页签分工：已安装页重载本地插件，发现页重新拉取仓库；详情页图标去掉背景底板。</li>
+          <li>调试页新增节日提醒卡片预览，可以提前看到春节等节日提醒的样子。</li>
+          <li>概览页卡片和活动时段显示修正。</li>
+          <li>修复 Linux 点击侧栏导航整个应用崩溃、设置卡片拖动时反复闪烁和拖动副本主题不统一的问题。</li>
+          <li>外部 Event SDK 默认端口改为 26526，自己写脚本接入时需要同步改端口。</li>
+        </ul>
+      </li>
+      <li class="item">
+        <div class="time">26.11.6 - 界面全面换新，插件中心支持从仓库安装插件。</div>
+        <ul class="details">
+          <li>前端整体换成 React 重做，概览、插件中心、系统设置和调试页全部换新：白色主题、macOS 风格配色，字体跟随系统。</li>
+          <li>侧边栏精简为四项导航，窄窗口自动收成图标栏；页面切换、卡片悬停和详情打开都加了过渡动效。</li>
+          <li>插件中心重做：卡片整卡可点，启用开关直接放在卡片上；详情页整页从右侧滑入，返回后列表搜索和滚动位置都还在。</li>
+          <li>插件中心支持直接从 GitHub / Gitee 仓库安装插件，装好后再决定是否启用；启用不再弹信任确认，开关直接生效。</li>
+          <li>自动保存和开关切换不再弹「已保存」，提示消息统一显示在窗口顶部。</li>
+          <li>插件源目录加缓存，GitHub 接口额度用完时会提示大约多久恢复。</li>
+          <li>调试页重做：实时状态、媒体检测、Signal 分钟桶、音频会话、通知测试和 Event SDK 集中在一页，长表改为内部滚动。</li>
+          <li>详细热力图连续点击后鼠标卡死的问题已修复；时间线分钟格统一圆角，分段控件换成胶囊滑块。</li>
+        </ul>
+      </li>
+      <li class="item">
+        <div class="time">26.10.15 - 提醒卡片首次弹出即可显示在最前。</div>
+        <ul class="details">
+          <li>修复重启后第一次出现的提醒小窗被其它置顶窗口遮挡的问题，不必再手动点击恢复。</li>
+          <li>提醒小窗只在首次显示时调整一次层级，后续提醒不反复推高窗口，减少对全屏游戏的影响。</li>
+        </ul>
+      </li>
+      <li class="item">
+        <div class="time">26.10.12 - 更新提醒升级，官网说明直接展示，查看更新更清楚。</div>
+        <ul class="details">
+          <li>更新提醒改为展示官网最新版本说明，支持在弹窗内查看简洁时间线。</li>
+          <li>详情窗口可随说明内容调整高度，并限制最大高度，内容过长时在框内滚动。</li>
+          <li>完善更新卡片按钮、更新源选择和关闭控件的悬停、按下与键盘焦点反馈。</li>
+          <li>详情可正常展开和收起；官网说明不可用时保留更新正文回退，更新操作不受影响。</li>
+        </ul>
+      </li>
+    </ol>
+  </main>
+  <script>
+    (() => {
+      const sendHeight = () => {
+        const height = Math.ceil(document.documentElement.scrollHeight);
+        window.parent.postMessage({ type: 'catrace-release-notes-height', height }, '*');
+      };
+      new ResizeObserver(sendHeight).observe(document.documentElement);
+      window.addEventListener('load', sendHeight);
+      sendHeight();
+    })();
+  </script>
+</body>
+</html>

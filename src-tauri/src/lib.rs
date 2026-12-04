@@ -1,3 +1,4 @@
+mod activity;
 mod bus;
 mod db;
 mod event;
@@ -10,6 +11,7 @@ mod special_day;
 mod plugin_api;
 mod plugin_commands;
 mod plugin_config;
+mod plugin_repository;
 mod plugin_sidecar;
 mod sidecar;
 mod plugin_window;
@@ -19,6 +21,7 @@ mod report;
 mod update;
 mod rest_plugin;
 mod signal;
+mod screen_activity;
 mod window_manager;
 
 use std::collections::HashMap;
@@ -38,8 +41,6 @@ use tauri::{Emitter, Manager};
 use tokio::time::interval;
 // 窗口状态由 tauri-plugin-window-state 自动管理（启动恢复 / 退出保存）
 
-// 启动时自动检查更新，整个生命周期只执行一次
-static UPDATE_CHECK_DONE: AtomicBool = AtomicBool::new(false);
 #[cfg(target_os = "macos")]
 pub(crate) fn accessibility_permission_granted() -> bool {
     macos_accessibility_client::accessibility::application_is_trusted()
@@ -96,6 +97,8 @@ struct MediaDebugInfo {
 
     media_active: bool,
     mouse_keyboard_count: u32,
+    screen_active: Option<bool>,
+    active: bool,
 }
 
 // ---------- Windows 媒体检测 ----------
@@ -123,15 +126,17 @@ pub struct ActivityState {
     pub key_debounce: Option<Instant>,
     /// 最近一次分钟结算时的媒体活跃结果，供 get_activity_snapshot 复用
     pub media_active_snapshot: bool,
+    pub screen: activity::ScreenState,
 }
 
 /// 轻量活跃快照，供休息计时卡片每 2 秒轮询使用。
-/// 只读键鼠累计计数与媒体/全屏状态，避免 get_media_debug_info 的会话枚举开销。
+/// 只读键鼠计数、媒体快照、屏幕与全屏状态，避免会话枚举开销。
 #[derive(serde::Serialize)]
 struct ActivitySnapshot {
     count: u32,
     media_active: bool,
     fullscreen_active: bool,
+    screen_active: Option<bool>,
 }
 
 #[tauri::command]
@@ -146,6 +151,7 @@ async fn get_activity_snapshot(
         // 复用最近一次分钟结算的媒体快照，避免每次轮询重复枚举音频会话
         media_active: s.media_active_snapshot,
         fullscreen_active,
+        screen_active: s.screen.active(),
     })
 }
 
@@ -188,13 +194,14 @@ fn tray_quit(locale: &str) -> &'static str {
  * 音频会话检测有内部超时保护，均无需额外 spawn_blocking。 */
 #[tauri::command]
 async fn get_media_debug_info(
+    window: tauri::WebviewWindow,
     activity: tauri::State<'_, Arc<Mutex<ActivityState>>>,
     db: tauri::State<'_, db::Db>,
     whitelist: tauri::State<'_, Arc<Mutex<Vec<String>>>>,
 ) -> Result<MediaDebugInfo, String> {
-    let mouse_keyboard_count = {
+    let (mouse_keyboard_count, screen_active) = {
         let s = activity.lock().unwrap();
-        s.count
+        (s.count, s.screen.active())
     };
     let _locale = db.get_setting("locale", "zh-CN");
 
@@ -227,7 +234,14 @@ async fn get_media_debug_info(
         ),
     };
 
-    let media_active = is_media_active(&whitelist_clone);
+    let media_active = db.get_setting("video_active_enabled", "true") == "true"
+        && is_media_active(&whitelist_clone);
+    let active = activity::resolve_active(
+        mouse_keyboard_count >= 3,
+        media_active,
+        screen_active,
+        window_manager::is_fullscreen_reminder_open(window.app_handle()),
+    );
 
     Ok(MediaDebugInfo {
         audio_sessions,
@@ -238,6 +252,8 @@ async fn get_media_debug_info(
         focus_process_path: focus_path,
         media_active,
         mouse_keyboard_count,
+        screen_active,
+        active,
     })
 }
 
@@ -908,20 +924,10 @@ pub(crate) fn create_fullscreen_window(
 // 自动更新检查
 // ------------------------------------------------------------------
 
-async fn check_update_and_notify(app_handle: &tauri::AppHandle) -> Result<(), String> {
-    let source = {
-        let db = app_handle.state::<db::Db>();
-        crate::update::read_saved_source(&db)
-    };
-    if let Some(update) =
-        crate::update::check_for_update(app_handle, &source, Duration::from_secs(10)).await?
-    {
-        let version = update.version.clone();
-        let changelog = update.body.clone().unwrap_or_default();
-        reminder_toast::create_update_toast_window(app_handle, &version, &changelog);
-    }
-    Ok(())
-}
+// 自动检查已移到主窗前端（`useAppUpdateCheck`）：发现新版本只标记侧栏「设置」红点并在
+// 设置页软件版本行显示新版号，不再弹出右下角更新 Toast。旧的
+// `check_update_and_notify` + `reminder_toast::create_update_toast_window` 保留实现，
+// 需要恢复右下角更新卡片时再重新接上。
 
 // ------------------------------------------------------------------
 // 主入口
@@ -940,7 +946,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(window_manager::init())
-        .plugin(tauri_plugin_window_state::Builder::new().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                // Toast manages its own geometry and visibility; restoring state calls set_focus().
+                .with_denylist(&[window_manager::TOAST_WINDOW_LABEL])
+                .build(),
+        )
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--autostart"]),
@@ -1016,6 +1027,7 @@ pub fn run() {
             app.manage(db.clone());
             app.manage(reminder_state_clone.clone());
             app.manage(state.clone());
+            screen_activity::start(state.clone(), &db);
             app.manage(store.clone());
             app.manage(Arc::new(rest_plugin::NotificationTestState::new()));
 
@@ -1078,7 +1090,7 @@ pub fn run() {
                 reminder_toast::prepare_toast_window(app.app_handle());
             }
 
-            // Event SDK HTTP API (127.0.0.1:23457) — external publish/update/resolve
+            // Event SDK HTTP API (127.0.0.1:26526) — external publish/update/resolve
             let event_bus_for_http = app.state::<crate::bus::EventBus>().inner().clone();
             let plugin_mgr_for_http = app.state::<plugins::PluginManager>().inner().clone();
             event_http::start_server(event_bus_for_http, db.clone(), plugin_mgr_for_http);
@@ -1092,17 +1104,6 @@ pub fn run() {
             }
             #[cfg(windows)]
             notification_listener::maybe_start(app.app_handle(), &db);
-            // 启动后异步检查更新，若存在新版本则弹出更新 Toast
-            let update_app_handle = app.app_handle().clone();
-            tauri::async_runtime::spawn(async move {
-                if UPDATE_CHECK_DONE.swap(true, Ordering::SeqCst) {
-                    return;
-                }
-                tokio::time::sleep(Duration::from_secs(3)).await;
-                if let Err(e) = check_update_and_notify(&update_app_handle).await {
-                    log_info!("update", "auto update check failed: {}", e);
-                }
-            });
 
             // 每分钟结算一次（在每分钟的00秒触发）
             let db_clone = db.clone();
@@ -1144,27 +1145,29 @@ pub fn run() {
                     // 先短暂取出并清零键鼠计数，同时保存媒体/全屏快照，
                     // 后续写 DB、提醒、Toast 都不再持有 ActivityState 锁。
                     // 避免 Toast 定位读取同一个锁导致死锁。
-                    let count = {
+                    let (count, screen_active) = {
                         let mut s = settle_state.lock().unwrap();
                         let count = s.count;
                         s.count = 0;
                         // 保存媒体快照，供 get_activity_snapshot 复用，避免前端轮询重复枚举音频会话
                         s.media_active_snapshot = media_active;
-                        count
+                        (count, s.screen.active())
                     };
 
                     // 全屏提醒期间：鼠标键盘不计活跃，视为休息
-                    let active = if is_fullscreen {
-                        false
-                    } else {
-                        count >= 3 || media_active
-                    };
+                    let active = activity::resolve_active(
+                        count >= 3,
+                        media_active,
+                        screen_active,
+                        is_fullscreen,
+                    );
                     // 逐分钟结算属高频诊断细节，降为 debug；活跃/休息的可见信号走 reminder/bus
                     log_debug!(
                         "settle",
-                        "count={} media={} fscreen={} active={}",
+                        "count={} media={} screen={:?} fscreen={} active={}",
                         count,
                         media_active,
+                        screen_active,
                         is_fullscreen,
                         active
                     );
@@ -1267,6 +1270,8 @@ pub fn run() {
             node_runtime::install_node_runtime,
             get_media_active_enabled,
             set_media_active_enabled,
+            screen_activity::get_screen_activity_status,
+            screen_activity::set_screen_active_enabled,
             get_media_whitelist_text,
             set_media_whitelist_text,
             get_toast_debug_mode,
@@ -1310,7 +1315,11 @@ pub fn run() {
             notification_listener::open_notification_permission_settings,
             notification_listener::trigger_notification_action,
             plugins::list_external_plugins,
-            plugins::install_external_plugin,
+            plugins::list_plugin_catalog,
+            plugin_repository::list_repository_plugins,
+            plugin_repository::install_repository_plugin,
+            plugin_repository::update_repository_plugin,
+            plugins::uninstall_external_plugin,
             plugins::set_external_plugin_enabled,
             plugins::get_plugin_ui_url,
             plugins::get_plugin_ui_source,

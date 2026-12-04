@@ -1,5 +1,4 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
-import { open } from '@tauri-apps/plugin-dialog'
 import { Update, type DownloadEvent } from '@tauri-apps/plugin-updater'
 
 export interface AppConfig {
@@ -188,6 +187,8 @@ export interface MediaDebugInfo {
 
   media_active: boolean
   mouse_keyboard_count: number
+  screen_active: boolean | null
+  active: boolean
 }
 
 /** 获取媒体检测调试信息 */
@@ -197,6 +198,7 @@ export async function getMediaDebugInfo(): Promise<MediaDebugInfo> {
 
 /** 轻量活跃快照，供休息计时卡片每 2 秒轮询使用 */
 export interface ActivitySnapshot {
+  screen_active: boolean | null
   count: number
   media_active: boolean
   fullscreen_active: boolean
@@ -234,6 +236,20 @@ export async function getMediaActiveEnabled(): Promise<boolean> {
 /** 设置「媒体计入活跃」开关 */
 export async function setMediaActiveEnabled(enabled: boolean): Promise<void> {
   return invoke('set_media_active_enabled', { enabled })
+}
+
+export interface ScreenActivityStatus {
+  supported: boolean
+  enabled: boolean
+  active: boolean | null
+}
+
+export async function getScreenActivityStatus(): Promise<ScreenActivityStatus> {
+  return invoke('get_screen_activity_status')
+}
+
+export async function setScreenActiveEnabled(enabled: boolean): Promise<ScreenActivityStatus> {
+  return invoke('set_screen_active_enabled', { enabled })
 }
 
 /** 获取媒体排除白名单文本（一行一个进程名） */
@@ -451,6 +467,8 @@ export interface ExternalPluginInfo {
   enabled: boolean
   enabledByDefault: boolean
   dir: string
+  sourceRepository?: string | null
+  sourceCommit?: string | null
   hasUi: boolean
   hasBackground: boolean
   hasSettings: boolean
@@ -468,12 +486,70 @@ export async function listExternalPlugins(opts?: {
   })
 }
 
+/** 已安装插件目录条目：清单 + 本地图标 data URL。 */
+export interface PluginCatalogEntry {
+  info: ExternalPluginInfo
+  iconDataUrl?: string | null
+}
+
+/** 只读扫描插件目录：返回已安装插件，不加载、不运行、不写运行时缓存。 */
+export async function listPluginCatalog(): Promise<PluginCatalogEntry[]> {
+  return invoke('list_plugin_catalog')
+}
+
 export interface PluginInstallResult {
   id: string
   name: string
   version: string
   overwritten: boolean
   path: string
+  /** 文件已更新，但运行时没能在更新后重新起来（插件被留在停用态）。 */
+  restartError?: string
+}
+
+export interface RepositoryPluginInfo {
+  id: string
+  name: string
+  version: string
+  description: string
+  hasUi: boolean
+  hasBackground: boolean
+  hasSettings: boolean
+  hasSidecar: boolean
+}
+
+export const DEFAULT_PLUGIN_REPOSITORY = 'lanxiuyun/catrace-plugin'
+
+export interface RepositoryPluginCatalog {
+  repository: string
+  commit: string
+  plugins: RepositoryPluginInfo[]
+}
+
+/** Validate a public GitHub or Gitee repository and read plugins at its default-branch HEAD. */
+export async function listRepositoryPlugins(
+  repository = DEFAULT_PLUGIN_REPOSITORY, mirror = false,
+): Promise<RepositoryPluginCatalog> {
+  return invoke('list_repository_plugins', { repository, mirror })
+}
+
+/** Pin both source and commit, even if the selected source changes later. */
+export async function installRepositoryPlugin(
+  id: string, commit: string, repository = DEFAULT_PLUGIN_REPOSITORY, mirror = false,
+): Promise<PluginInstallResult> {
+  return invoke('install_repository_plugin', { id, commit, repository, mirror })
+}
+
+/** Replace an installed plugin with the repository snapshot; settings and enabled state are kept. */
+export async function updateRepositoryPlugin(
+  id: string, commit: string, repository = DEFAULT_PLUGIN_REPOSITORY, mirror = false,
+): Promise<PluginInstallResult> {
+  return invoke('update_repository_plugin', { id, commit, repository, mirror })
+}
+
+/** Stop the plugin, remove its installation, and retain its saved configuration. */
+export async function uninstallExternalPlugin(id: string): Promise<void> {
+  return invoke('uninstall_external_plugin', { id })
 }
 
 // ---------- Node runtime (plugin sidecars) ----------
@@ -499,31 +575,6 @@ export function sidecarNeedsNode(sidecar: unknown): boolean {
   const cmd =
     (sidecar as { command?: string } | null | undefined)?.command ?? ''
   return /^node(\.exe)?$/i.test(String(cmd).trim())
-}
-
-/** Install a local plugin folder or zip into app plugins dir. Does not enable. */
-export async function installExternalPlugin(
-  sourcePath: string,
-  overwrite = false,
-): Promise<PluginInstallResult> {
-  return invoke('install_external_plugin', { sourcePath, overwrite })
-}
-
-export async function pickPluginZip(): Promise<string | null> {
-  const selected = await open({
-    multiple: false,
-    directory: false,
-    filters: [{ name: 'Plugin zip', extensions: ['zip'] }],
-  })
-  return typeof selected === 'string' && selected ? selected : null
-}
-
-export async function pickPluginFolder(): Promise<string | null> {
-  const selected = await open({
-    multiple: false,
-    directory: true,
-  })
-  return typeof selected === 'string' && selected ? selected : null
 }
 
 export async function setExternalPluginEnabled(
