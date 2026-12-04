@@ -52,7 +52,6 @@
 .ct-market-card-copy h3 { margin: 0 0 0.3125rem; color: var(--ct-text); font-size: 0.9375rem; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; transition: color 0.18s ease; }
 .ct-market-card-copy > span { color: var(--ct-text-subtle); font-size: 0.6875rem; }
 .ct-market-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4375rem; }
-.ct-market-card-flag { display: inline-flex; align-items: center; gap: 0.1875rem; padding: 0 0.375rem; border-radius: 999rem; background: var(--ct-success-soft); color: var(--ct-success-strong); font-size: 0.6875rem; font-weight: 600; line-height: 1.7; }
 /* 版本行：仓库 HEAD 版本更新时写成「本机 → 仓库」。只用灰阶和字重分层（旧版本弱、新版本深），
    不给数字上强调色——颜色留给真正可点的控件。整段不换行，避免旧版本和新版本被拆到两行。 */
 .ct-market-version { display: inline-flex; align-items: baseline; gap: 0.25rem; }
@@ -167,7 +166,6 @@
 .ct-market-plugin-icon.is-large > img { width: 2.5rem; height: 2.5rem; }
 .ct-plugin-detail-identity h2 { margin: 0 0 0.375rem; color: var(--ct-text); font-weight: 700; line-height: 1.25; letter-spacing: -0.025em; font-size: 1.5rem; overflow-wrap: anywhere; }
 .ct-plugin-detail-identity h2:focus { outline: none; }
-.ct-plugin-tag { display: inline-flex; align-items: baseline; gap: 0.25rem; padding: 0.125rem 0.4375rem; border-radius: 0.3125rem; background: var(--ct-surface-2); color: var(--ct-text-muted); font-size: 0.6875rem; font-weight: 550; line-height: 1.5; }
 /* 描述收一行长度上限：13px 铺满 48.5rem 内容栏一行要 70+ 字，读起来散。 */
 .ct-plugin-detail-description { margin: 0.75rem 0 0 !important; max-width: 36rem; font-size: 0.8125rem !important; line-height: 1.7 !important; color: var(--ct-text-muted); }
 .ct-plugin-detail-body { display: flex; flex-direction: column; gap: 1rem; }
@@ -180,7 +178,6 @@
    会直接命中每个后代，只在 dd 上写 text 时里面的 <code> 仍然选不中，所以整行连同后代一起放开。 */
 .ct-market-installation dd,
 .ct-market-installation dd * { -webkit-user-select: text; user-select: text; cursor: text; }
-.ct-market-installation code { font-size: 0.6875rem; }
 .ct-market-remove-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 0; padding-top: 1rem; }
 .ct-market-remove-row p { margin: 0; color: var(--ct-text-muted); font-size: 0.6875rem; line-height: 1.6; }
 .ct-market-remove-row .button { flex-shrink: 0; }
@@ -282,6 +279,5 @@
 }
 @media (prefers-contrast: more) {
   .ct-market-card-status, .ct-market-eyebrow { color: var(--ct-text-muted); }
-  .ct-market-card-flag { border: 1px solid currentColor; }
   .ct-plugin-detail-nav.is-scrolled { border-bottom-color: var(--ct-text-muted); }
 }

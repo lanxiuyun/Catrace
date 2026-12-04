@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Alert, Tooltip, AlertDialog, Button, Card, SearchField, Separator, Switch, Tabs } from '@heroui/react'
+import { Alert, Tooltip, AlertDialog, Button, Card, Chip, Code, EmptyState, SearchField, Separator, Switch, Tabs } from '@heroui/react'
 import {
   Armchair, ArrowDownToLine, ArrowUpCircle, Check, ChevronLeft, ChevronRight, CircleAlert,
   FolderOpen, LoaderCircle, Plug, RefreshCw, Search, Trash2,
@@ -316,7 +316,7 @@ export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, c
     return ''
   }
   const installedBadge = (item: PluginItem) => tab === 'discover' && item.installed
-    ? <span className="ct-market-card-flag"><Check size={10} aria-hidden="true" />{t('pluginMarket.installed')}</span>
+    ? <Chip color="success" size="sm" variant="soft"><Check size={10} aria-hidden="true" />{t('pluginMarket.installed')}</Chip>
     : null
   const icon = (item: PluginItem) => item.builtin ? <Armchair aria-hidden="true" /> : item.installed?.iconDataUrl
     ? <img src={item.installed.iconDataUrl} alt="" /> : <Plug aria-hidden="true" />
@@ -448,7 +448,7 @@ export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, c
                   {!isInstalled(item) && installButton(item)}
                 </div>}
               </Card>
-            )) : <div className="ct-market-empty"><Search size={25} aria-hidden="true" /><h3>{t(query ? 'plugins.searchEmpty' : 'pluginMarket.noPlugins')}</h3><p>{t(query ? 'pluginMarket.searchHint' : 'pluginMarket.retryHint')}</p>{query && <Button variant="tertiary" onClick={() => setQuery('')}>{t('pluginMarket.clearSearch')}</Button>}</div>}
+            )) : <EmptyState className="ct-market-empty"><Search size={25} aria-hidden="true" /><h3>{t(query ? 'plugins.searchEmpty' : 'pluginMarket.noPlugins')}</h3><p>{t(query ? 'pluginMarket.searchHint' : 'pluginMarket.retryHint')}</p>{query && <Button variant="tertiary" onClick={() => setQuery('')}>{t('pluginMarket.clearSearch')}</Button>}</EmptyState>}
           </section>
 
         </main>
@@ -460,7 +460,7 @@ export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, c
                 <span className="ct-plugin-detail-nav-title" aria-hidden="true">{selected.name}</span>
               </div>
               <header className="ct-plugin-detail-header">
-                <div className="ct-plugin-detail-identity"><span className={`ct-market-plugin-icon is-large${selected.builtin ? ' is-builtin' : ''}`}>{icon(selected)}</span><div className="ct-plugin-detail-titles"><h2 id="ct-plugin-detail-title" ref={detailHeading} tabIndex={-1}>{selected.name}</h2><span className="ct-plugin-tag">{selected.builtin ? t('pluginsCenter.builtinTag') : <>{selected.installed?.info.version ?? selected.version}{updateCue(selected)}</>}</span></div>{isInstalled(selected) ? <Switch size="sm" isSelected={selectedEnabled} isDisabled={busy || !!selectedError || (!!selected.builtin && !restReady)} aria-label={t('pluginMarket.enableFor', { name: selected.name })} onChange={(value) => { if (selected.builtin) onToggleRest(value); else void data.toggle(selected.id, value) }}>
+                <div className="ct-plugin-detail-identity"><span className={`ct-market-plugin-icon is-large${selected.builtin ? ' is-builtin' : ''}`}>{icon(selected)}</span><div className="ct-plugin-detail-titles"><h2 id="ct-plugin-detail-title" ref={detailHeading} tabIndex={-1}>{selected.name}</h2><Chip color="default" size="sm" variant="soft">{selected.builtin ? t('pluginsCenter.builtinTag') : <>{selected.installed?.info.version ?? selected.version}{updateCue(selected)}</>}</Chip></div>{isInstalled(selected) ? <Switch size="sm" isSelected={selectedEnabled} isDisabled={busy || !!selectedError || (!!selected.builtin && !restReady)} aria-label={t('pluginMarket.enableFor', { name: selected.name })} onChange={(value) => { if (selected.builtin) onToggleRest(value); else void data.toggle(selected.id, value) }}>
                   <Switch.Content>
                     <Switch.Control><Switch.Thumb /></Switch.Control>
                   </Switch.Content>
@@ -477,7 +477,7 @@ export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, c
               <div className="ct-plugin-detail-body" key={selected.id}>
                 {selected.builtin ? children : selected.installed ? <>
                   {selectedEnabled && !selectedError && <ExternalPluginSettings id={selected.id} hasSettings={selected.installed.info.hasSettings} contentMtimeMs={selected.installed.info.contentMtimeMs} />}
-                  <section className="ct-plugin-group ct-market-installation"><h3 className="ct-plugin-group-title">{t('pluginMarket.installation')}</h3><dl><div><dt>{t('pluginMarket.identifier')}</dt><dd>{selected.id}</dd></div><div><dt>{t('pluginMarket.source')}</dt><dd>{selected.installed.info.sourceRepository ?? t('pluginMarket.sourceUnknown')}</dd></div>{selected.installed.info.sourceCommit && <div><dt>{t('pluginMarket.sourceCommit')}</dt><dd><code>{selected.installed.info.sourceCommit}</code></dd></div>}<div><dt>{t('plugins.external.dir')}</dt><dd><code>{selected.installed.info.dir}</code></dd></div></dl><Separator elementType="hr" isDecorative /><div className="ct-market-remove-row"><p>{t('pluginMarket.uninstallHint')}</p><Button variant="danger-soft" isDisabled={busy} onClick={() => setRemoveId(selected.id)}><Trash2 size={14} aria-hidden="true" />{t('pluginMarket.uninstall')}</Button></div></section>
+                  <section className="ct-plugin-group ct-market-installation"><h3 className="ct-plugin-group-title">{t('pluginMarket.installation')}</h3><dl><div><dt>{t('pluginMarket.identifier')}</dt><dd>{selected.id}</dd></div><div><dt>{t('pluginMarket.source')}</dt><dd>{selected.installed.info.sourceRepository ?? t('pluginMarket.sourceUnknown')}</dd></div>{selected.installed.info.sourceCommit && <div><dt>{t('pluginMarket.sourceCommit')}</dt><dd><Code>{selected.installed.info.sourceCommit}</Code></dd></div>}<div><dt>{t('plugins.external.dir')}</dt><dd><Code>{selected.installed.info.dir}</Code></dd></div></dl><Separator elementType="hr" isDecorative /><div className="ct-market-remove-row"><p>{t('pluginMarket.uninstallHint')}</p><Button variant="danger-soft" isDisabled={busy} onClick={() => setRemoveId(selected.id)}><Trash2 size={14} aria-hidden="true" />{t('pluginMarket.uninstall')}</Button></div></section>
                 </> : null}
               </div>
             </>}
