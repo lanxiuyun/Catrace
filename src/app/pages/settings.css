@@ -52,13 +52,10 @@
   box-sizing: border-box;
   height: 100%;
   min-width: 0;
-  background: var(--ct-card-bg);
-  border: 0.0625rem solid var(--ct-border-card);
   border-radius: 1.125rem;
   box-shadow: var(--ct-shadow-card);
   transition:
     opacity 0.15s ease,
-    border-color 0.15s ease,
     box-shadow 0.15s ease;
 }
 
@@ -72,12 +69,10 @@
   color: var(--ct-text-muted);
 }
 
-/* 卡内分组线：相邻两行之间自动画一条 hairline；从行切到内容块（更新详情）时给块加
-   .ct-settings-block，由块自己带上边线。不要再手插 <div class="ct-settings-divider" />——
-   手摆的线多一行就漏一条（语言/主题之间就漏过一条）。 */
-.ct-setting-row + .ct-setting-row,
-.ct-settings-block {
-  border-top: 0.0625rem solid var(--ct-border);
+/* SettingRow 默认在顶部渲染 HeroUI Separator；每个容器里的第一条不显示，
+   形成“行与行之间有线、最后一行后面没有线”的分组效果。 */
+.ct-settings-card .ct-setting-row-separator:first-of-type {
+  display: none;
 }
 
 /* ---------- 设置行 ---------- */
@@ -138,20 +133,6 @@
   line-height: 1.5;
 }
 
-.ct-settings-denied {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-top: 0.75rem;
-  padding: 0.625rem 0.75rem;
-  border: 0.0625rem solid var(--ct-error);
-  border-radius: 0.75rem;
-  background: var(--ct-error-soft);
-  color: var(--ct-error-strong);
-  font-size: 0.75rem;
-}
-
 /* ---------- 媒体排除列表 ---------- */
 /* 视频/音乐开关的二级设置：平铺在父行下方，靠缩进和字号降级表达从属关系，不加分隔线；
    下方「屏幕状态」仍由 .ct-settings-block 画出同级分隔线。 */
@@ -200,13 +181,6 @@
   margin-top: 0.5rem;
 }
 
-/* 进程名列表用等宽字体：一行一个 exe，对齐后更好扫 */
-.ct-settings-card .rt-TextAreaInput {
-  font-family: var(--ct-font-mono);
-  font-size: 0.75rem;
-  line-height: 1.7;
-}
-
 /* ---------- 链接卡 ---------- */
 .ct-link-list {
   display: flex;
@@ -224,6 +198,10 @@
   padding: 0.75rem 0.875rem;
   text-align: left;
   white-space: normal;
+  /* 链接行用 field 底：亮色纯白，深色比卡片亮一档。 */
+  --button-bg: var(--field-background);
+  --button-bg-hover: var(--default-hover);
+  --button-bg-pressed: var(--default-hover);
 }
 
 .ct-link-item:focus-visible {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertDialog, Button, Switch, TextArea } from '@heroui/react'
+import { AlertDialog, Button, Separator, Switch, TextArea } from '@heroui/react'
 import {
   getMediaActiveEnabled,
   getMediaWhitelistText,
@@ -9,8 +9,8 @@ import {
 } from '../../../api/tauri'
 import { useT } from '../../i18n'
 import { showToast } from '../../ui/toast'
-import { SettingRow } from './SettingRow'
-import { SettingsCard } from './SettingsCard'
+import { PreferenceRow } from './PreferenceRow'
+import { PreferenceCard } from './PreferenceCard'
 import { ScreenActivitySetting } from './ScreenActivitySetting'
 import { useAutoSaveSetting } from './useAutoSaveSetting'
 
@@ -62,8 +62,8 @@ export function MediaSettingsCard() {
     .filter((line) => line.trim().length > 0).length
 
   return (
-    <SettingsCard label={t('settings.groups.media')}>
-      <SettingRow title={t('settings.media.enabledTitle')} desc={t('settings.media.enabledDesc')}>
+    <PreferenceCard label={t('settings.groups.media')}>
+      <PreferenceRow title={t('settings.media.enabledTitle')} desc={t('settings.media.enabledDesc')}>
         <Switch
           isSelected={enabled.value}
           isDisabled={!enabled.ready}
@@ -74,7 +74,7 @@ export function MediaSettingsCard() {
             <Switch.Control><Switch.Thumb /></Switch.Control>
           </Switch.Content>
         </Switch>
-      </SettingRow>
+      </PreferenceRow>
 
       {isWindows && enabled.value && (
         <div className="ct-media-exclusions">
@@ -114,6 +114,7 @@ export function MediaSettingsCard() {
           <div className="ct-settings-hint">{t('settings.media.unsupportedPlatformHint')}</div>
         </>
       )}
+      <Separator elementType="hr" isDecorative />
       <div className="ct-settings-block">
         <ScreenActivitySetting />
       </div>
@@ -150,6 +151,6 @@ export function MediaSettingsCard() {
           </AlertDialog.Dialog>
         </AlertDialog.Container>
       </AlertDialog.Backdrop>
-    </SettingsCard>
+    </PreferenceCard>
   )
 }

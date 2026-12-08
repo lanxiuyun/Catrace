@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Button, Chip, Switch } from '@heroui/react'
+import { Alert, Button, Chip, Switch } from '@heroui/react'
+import { TriangleAlert } from 'lucide-react'
 import {
   getNotificationForwardStatus,
   openNotificationPermissionSettings,
@@ -9,8 +10,8 @@ import {
 } from '../../../api/tauri'
 import { useT } from '../../i18n'
 import { showToast } from '../../ui/toast'
-import { SettingRow } from './SettingRow'
-import { SettingsCard } from './SettingsCard'
+import { PreferenceRow } from './PreferenceRow'
+import { PreferenceCard } from './PreferenceCard'
 
 /** 系统通知：转发开关、接管开关、权限状态与授权提示。 */
 export function SysNotifySettingsCard() {
@@ -105,8 +106,8 @@ export function SysNotifySettingsCard() {
   })()
 
   return (
-    <SettingsCard label={t('settings.groups.sysNotify')}>
-      <SettingRow title={t('settings.sysNotify.forwardTitle')} desc={t('settings.sysNotify.forwardDesc')}>
+    <PreferenceCard label={t('settings.groups.sysNotify')}>
+      <PreferenceRow title={t('settings.sysNotify.forwardTitle')} desc={t('settings.sysNotify.forwardDesc')}>
         <div className="ct-settings-side">
           <Chip color={accessView.color} size="sm" variant="soft">
             {accessView.label}
@@ -122,11 +123,11 @@ export function SysNotifySettingsCard() {
             </Switch.Content>
           </Switch>
         </div>
-      </SettingRow>
+      </PreferenceRow>
 
       {enabled && (
         <>
-          <SettingRow
+          <PreferenceRow
             title={t('settings.sysNotify.takeoverTitle')}
             desc={t('settings.sysNotify.takeoverDesc')}
           >
@@ -139,26 +140,27 @@ export function SysNotifySettingsCard() {
                 <Switch.Control><Switch.Thumb /></Switch.Control>
               </Switch.Content>
             </Switch>
-          </SettingRow>
+          </PreferenceRow>
         </>
       )}
 
       {showAccessHint && (
-        <>
-          <div className="ct-settings-denied">
-            <span>{t('settings.sysNotify.deniedHint')}</span>
-            <Button
-              size="sm"
-              variant="tertiary"
-              onClick={() => {
-                void openNotificationPermissionSettings().catch(() => {})
-              }}
-            >
-              {t('settings.sysNotify.openSystemSettings')}
-            </Button>
-          </div>
-        </>
+        <Alert status="warning" className="mt-3">
+          <Alert.Indicator><TriangleAlert size={16} aria-hidden="true" /></Alert.Indicator>
+          <Alert.Content>
+            <Alert.Description>{t('settings.sysNotify.deniedHint')}</Alert.Description>
+          </Alert.Content>
+          <Button
+            size="sm"
+            variant="tertiary"
+            onClick={() => {
+              void openNotificationPermissionSettings().catch(() => {})
+            }}
+          >
+            {t('settings.sysNotify.openSystemSettings')}
+          </Button>
+        </Alert>
       )}
-    </SettingsCard>
+    </PreferenceCard>
   )
 }

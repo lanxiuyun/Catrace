@@ -17,28 +17,21 @@
   flex-direction: column;
   /* 外层留白直接使用 HeroUI Card 默认 padding；内容间距仍由内部布局负责。 */
   gap: 0;
-  background: var(--ct-card-bg);
-  border: 0.0625rem solid var(--ct-border-card);
   border-radius: 1.125rem;
   box-shadow: var(--ct-shadow-card);
   user-select: none;
   cursor: pointer;
   transition:
+    background-color 0.18s ease,
     box-shadow 0.22s cubic-bezier(0.2, 0, 0, 1),
-    border-color 0.18s ease,
     transform 0.22s cubic-bezier(0.2, 0, 0, 1);
 }
 
 /* 悬停/按压只跟摘要按钮走：明细区不响应按压，避免「点了没反应却动了一下」。
-   悬停保留白底，只用阴影和描边给深度 —— 和插件卡片同一套语言。 */
+   悬停保留卡面，只用阴影给深度 —— 和插件卡片同一套语言。 */
 .ct-timeline-windows .ct-activity-card:has(.card-summary:hover) {
-  border-color: var(--ct-border-strong);
+  background-color: var(--ct-card-hover-bg);
   box-shadow: var(--ct-shadow-card-hover);
-}
-
-/* 进行中卡片的蓝色描边是状态信号，悬停时不能被普通描边盖掉 */
-.ct-timeline-windows .ct-activity-card.is-current:has(.card-summary:hover) {
-  border-color: var(--ct-accent-border);
 }
 
 .ct-timeline-windows .ct-activity-card:has(.card-summary:active) {
@@ -81,7 +74,6 @@
 
 /* 进行中：一层极淡的蓝色由顶部渗下来，配合脉冲圆点表示「还在长」 */
 .ct-timeline-windows .ct-activity-card.is-current {
-  border-color: var(--ct-accent-border);
   background-image: linear-gradient(180deg, var(--ct-accent-softer), transparent 70%);
 }
 
@@ -364,7 +356,7 @@
 @media (prefers-reduced-motion: reduce) {
   /* 基础 .card 规则单独写：老 WebView2 不认 :has() 时，不会因为选择器列表里有 :has 而整条失效 */
   .ct-timeline-windows .ct-activity-card {
-    transition: box-shadow 0.18s ease, border-color 0.18s ease;
+    transition: box-shadow 0.18s ease;
   }
 
   .ct-timeline-windows .ct-activity-card:has(.card-summary:active) {

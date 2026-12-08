@@ -17,8 +17,8 @@ import { useShellStore } from '../../store'
 import { useAppUpdateStore } from '../../../stores/appUpdate'
 import { showToast } from '../../ui/toast'
 import { useTheme } from '../../../composables/useTheme'
-import { SettingRow } from './SettingRow'
-import { SettingsCard } from './SettingsCard'
+import { PreferenceRow } from './PreferenceRow'
+import { PreferenceCard } from './PreferenceCard'
 
 interface UpdateInfo {
   available: boolean
@@ -213,8 +213,8 @@ export function SystemSettingsCard() {
 
 
   return (
-    <SettingsCard label={t('settings.groups.system')}>
-      <SettingRow title={t('settings.language.title')} desc={t('settings.language.desc')}>
+    <PreferenceCard label={t('settings.groups.system')}>
+      <PreferenceRow title={t('settings.language.title')} desc={t('settings.language.desc')}>
         <Select
           className="w-40"
           aria-label={t('settings.language.title')}
@@ -237,9 +237,9 @@ export function SystemSettingsCard() {
             </ListBox>
           </Select.Popover>
         </Select>
-      </SettingRow>
+      </PreferenceRow>
 
-      <SettingRow title={t('settings.theme.title')} desc={t('settings.theme.desc')}>
+      <PreferenceRow title={t('settings.theme.title')} desc={t('settings.theme.desc')}>
         <Select
           className="w-40"
           aria-label={t('settings.theme.title')}
@@ -261,9 +261,9 @@ export function SystemSettingsCard() {
             </ListBox>
           </Select.Popover>
         </Select>
-      </SettingRow>
+      </PreferenceRow>
 
-      <SettingRow
+      <PreferenceRow
         title={t('settings.startup.autostartTitle')}
         desc={t('settings.startup.autostartDesc')}
       >
@@ -277,9 +277,9 @@ export function SystemSettingsCard() {
             <Switch.Control><Switch.Thumb /></Switch.Control>
           </Switch.Content>
         </Switch>
-      </SettingRow>
+      </PreferenceRow>
 
-      <SettingRow
+      <PreferenceRow
         title={t('settings.startup.silentStartTitle')}
         desc={t('settings.startup.silentStartDesc')}
       >
@@ -293,9 +293,9 @@ export function SystemSettingsCard() {
             <Switch.Control><Switch.Thumb /></Switch.Control>
           </Switch.Content>
         </Switch>
-      </SettingRow>
+      </PreferenceRow>
 
-      <SettingRow title={t('settings.lightweight.title')} desc={t('settings.lightweight.desc')}>
+      <PreferenceRow title={t('settings.lightweight.title')} desc={t('settings.lightweight.desc')}>
         <Switch
           isSelected={lightweightMode}
           isDisabled={lightweightLoading || !ready}
@@ -306,10 +306,10 @@ export function SystemSettingsCard() {
             <Switch.Control><Switch.Thumb /></Switch.Control>
           </Switch.Content>
         </Switch>
-      </SettingRow>
+      </PreferenceRow>
 
       <div className="ct-settings-update-row">
-        <SettingRow
+        <PreferenceRow
           title={t('settings.update.softwareVersion')}
           desc={updateInfo?.available && updateInfo.version
             ? `${appVersion || '...'} → ${updateInfo.version}`
@@ -327,7 +327,7 @@ export function SystemSettingsCard() {
                 ? t('settings.update.updateNow')
                 : t('settings.update.checkUpdate')}
           </Button>
-        </SettingRow>
+        </PreferenceRow>
         {updateInfo?.available && (
           <div className="ct-settings-release-notes">
             <iframe
@@ -356,6 +356,6 @@ export function SystemSettingsCard() {
           </div>
         )}
       </div>
-    </SettingsCard>
+    </PreferenceCard>
   )
 }
