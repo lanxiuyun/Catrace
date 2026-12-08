@@ -129,15 +129,15 @@ export function EventSdkCard() {
             />
             <Button
               size="sm"
-              variant="outline"
+              variant="tertiary"
               onClick={() => setShowToken((value) => !value)}
             >
               {showToken ? t('settings.eventSdk.hide') : t('settings.eventSdk.show')}
             </Button>
-            <Button size="sm" variant="outline" onClick={() => void copyToken()}>
+            <Button size="sm" onClick={() => void copyToken()}>
               {t('settings.eventSdk.copy')}
             </Button>
-            <Button size="sm" variant="outline" isDisabled={loading} onClick={() => setRotateOpen(true)}>
+            <Button size="sm" variant="tertiary" isDisabled={loading} onClick={() => setRotateOpen(true)}>
               {t('settings.eventSdk.rotate')}
             </Button>
           </div>
