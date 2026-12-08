@@ -17,12 +17,12 @@
   flex-direction: column;
   /* 外层留白直接使用 HeroUI Card 默认 padding；内容间距仍由内部布局负责。 */
   gap: 0;
-  background: var(--ct-card-bg);
   border-radius: 1.125rem;
   box-shadow: var(--ct-shadow-card);
   user-select: none;
   cursor: pointer;
   transition:
+    background-color 0.18s ease,
     box-shadow 0.22s cubic-bezier(0.2, 0, 0, 1),
     transform 0.22s cubic-bezier(0.2, 0, 0, 1);
 }
@@ -30,6 +30,7 @@
 /* 悬停/按压只跟摘要按钮走：明细区不响应按压，避免「点了没反应却动了一下」。
    悬停保留卡面，只用阴影给深度 —— 和插件卡片同一套语言。 */
 .ct-timeline-windows .ct-activity-card:has(.card-summary:hover) {
+  background-color: var(--ct-card-hover-bg);
   box-shadow: var(--ct-shadow-card-hover);
 }
 

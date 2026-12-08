@@ -52,7 +52,6 @@
   box-sizing: border-box;
   height: 100%;
   min-width: 0;
-  background: var(--ct-card-bg);
   border-radius: 1.125rem;
   box-shadow: var(--ct-shadow-card);
   transition:
@@ -199,6 +198,10 @@
   padding: 0.75rem 0.875rem;
   text-align: left;
   white-space: normal;
+  /* 链接行用 field 底：亮色纯白，深色比卡片亮一档。 */
+  --button-bg: var(--field-background);
+  --button-bg-hover: var(--default-hover);
+  --button-bg-pressed: var(--default-hover);
 }
 
 .ct-link-item:focus-visible {

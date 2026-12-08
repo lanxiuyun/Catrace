@@ -23,9 +23,9 @@
     --ct-bg: var(--background);
     --ct-surface: var(--surface);
     --ct-surface-2: var(--surface-secondary);
-    /* 卡片底：浅色 #fbfbfb（比纯白稍灰一档，和页面底色拉开层次）；
-     深色沿用 HeroUI surface，见文件下方的深色副本块。 */
+    /* 卡片底：亮色压成 #fbfbfb，和页面底拉开一档；深色沿用 HeroUI surface。 */
     --ct-card-bg: #fbfbfb;
+    --ct-card-hover-bg: var(--ct-card-bg);
     --ct-border: var(--border);
     --ct-border-strong: color-mix(in oklab, var(--foreground) 14%, transparent);
     --ct-border-card: var(--border);
@@ -67,12 +67,19 @@
         var(--surface-shadow), 0 0.75rem 2rem -0.5rem rgba(0, 0, 0, 0.16);
 }
 
-/* 深色副本：卡片底沿用 HeroUI surface，和页面底拉开层次。
-   输入框等 field 底抬到次级表面：HeroUI 深色 field-shadow 是透明的，
-   抬一档后和浅色"field 比卡亮"的层次关系一致（浅色：页面 < 卡 #fbfbfb < 输入框白）。 */
-[data-theme="dark"] {
+/* 深色副本：卡片用 HeroUI surface，field 抬到次级表面。
+   surface-secondary 和默认控件底只差 4/255，卡片放那一级会让 secondary 按钮
+   几乎贴住卡片；卡片留在 surface，字段和按钮才都能拉开。 */
+[data-theme="dark"],
+[data-theme="dark"] .radix-themes {
     --ct-card-bg: var(--surface);
     --field-background: var(--surface-secondary);
+    /* 深色 hover 靠提亮卡片底色，比阴影更直观。 */
+    --ct-card-hover-bg: color-mix(in oklab, var(--ct-card-bg) 92%, var(--foreground) 8%);
+    /* 黑色投影落在近黑页面上看不见，补一圈亮边作为 hover 反馈。 */
+    --ct-shadow-card-hover:
+        0 0 0 1px var(--ct-border-strong),
+        0 1rem 2rem -0.5rem rgba(0, 0, 0, 0.6);
 }
 
 html,

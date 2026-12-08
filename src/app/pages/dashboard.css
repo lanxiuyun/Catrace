@@ -337,7 +337,6 @@
 }
 
 .ct-dashboard .activity-panel {
-  background: var(--ct-card-bg);
   border-radius: 1.25rem;
   box-shadow: var(--ct-shadow-card);
 }
