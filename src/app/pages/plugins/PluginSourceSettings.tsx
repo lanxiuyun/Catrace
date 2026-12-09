@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
-import { Input, Popover, Button } from '@heroui/react'
+import { Input, Popover, Button, Radio, RadioGroup } from '@heroui/react'
 import { ChevronDown, GitBranch, LoaderCircle } from 'lucide-react'
 import { DEFAULT_PLUGIN_REPOSITORY } from '../../../api/tauri'
 import { useT } from '../../i18n'
@@ -72,18 +72,25 @@ export function PluginSourceSettings({ source, mirror, saving, disabled, onChang
             {saving && <p className="ct-market-source-busy" role="status">
               <LoaderCircle size={13} className="ct-market-spin" aria-hidden="true" />{t('pluginMarket.sourceChecking')}
             </p>}
-            <fieldset className="ct-market-source-options" disabled={saving || disabled} aria-labelledby={`${id}-title`}>
+            <RadioGroup
+              name={`${id}-source`}
+              value={selection}
+              onChange={(value) => choose(value as SourceOption)}
+              isDisabled={saving || disabled}
+              aria-labelledby={`${id}-title`}
+            >
               {(['official', 'mirror', 'custom'] as const).map((option) => (
                 <div className="ct-market-source-block" key={option}>
-                  <label className="ct-market-source-option">
-                    <input type="radio" name={`${id}-source`} value={option} checked={selection === option}
-                      onChange={() => choose(option)} />
-                    <span>{t(labels[option])}</span>
-                    {option !== 'custom' && <small>{option === 'official' ? 'GitHub' : 'ghfast.top'}</small>}
-                  </label>
+                  <Radio value={option}>
+                    <Radio.Content>
+                      <Radio.Control><Radio.Indicator /></Radio.Control>
+                      <span>{t(labels[option])}</span>
+                      {option !== 'custom' && <small>{option === 'official' ? 'GitHub' : 'ghfast.top'}</small>}
+                    </Radio.Content>
+                  </Radio>
                   {option === 'mirror' && selection === 'mirror' && <p className="ct-market-source-note">{t('pluginMarket.mirrorHint')}</p>}
                   {option === 'custom' && selection === 'custom' && <div className="ct-market-source-custom">
-                    <Input ref={input} id={`${id}-input`} variant="secondary" fullWidth value={draft}
+                    <Input ref={input} id={`${id}-input`} variant="secondary" fullWidth disabled={saving || disabled} value={draft}
                       onChange={(event) => { setDraft(event.target.value); setError('') }}
                       placeholder="https://github.com/owner/repository" maxLength={256} required
                       spellCheck={false} autoCapitalize="none" autoCorrect="off" aria-label={t('pluginMarket.sourceAddress')}
@@ -92,7 +99,7 @@ export function PluginSourceSettings({ source, mirror, saving, disabled, onChang
                   </div>}
                 </div>
               ))}
-            </fieldset>
+            </RadioGroup>
             {error && <p id={`${id}-error`} className="ct-market-source-error" role="alert">{error}</p>}
           </form>
         </Popover.Dialog>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, Input, Switch } from '@heroui/react'
+import { AlertDialog, Button, Code, Input, Switch } from '@heroui/react'
 import {
   getEventSdkStatus,
   rotateEventSdkToken,
@@ -23,6 +23,7 @@ export function EventSdkCard() {
   const [baseUrl, setBaseUrl] = useState('http://127.0.0.1:26526')
   const [token, setToken] = useState('')
   const [showToken, setShowToken] = useState(false)
+  const [rotateOpen, setRotateOpen] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -66,10 +67,6 @@ export function EventSdkCard() {
   }
 
   const rotateToken = () => {
-    const confirmed = window.confirm(
-      `${t('settings.eventSdk.rotateTitle')}\n\n${t('settings.eventSdk.rotateBody')}`,
-    )
-    if (!confirmed) return
     setLoading(true)
     void (async () => {
       try {
@@ -87,64 +84,84 @@ export function EventSdkCard() {
   const maskedToken = '\u2022'.repeat(Math.min(28, token.length || 28))
 
   return (
-    <DebugPanel title={t('settings.groups.eventSdk')}>
-      <div className="ct-debug-row">
-        <div className="ct-debug-row-copy">
-          <span className="ct-debug-row-title">{t('settings.eventSdk.enableTitle')}</span>
-          <span className="ct-debug-row-desc">{t('settings.eventSdk.enableDesc')}</span>
+    <>
+      <DebugPanel title={t('settings.groups.eventSdk')}>
+        <div className="ct-debug-row">
+          <div className="ct-debug-row-copy">
+            <span className="ct-debug-row-title">{t('settings.eventSdk.enableTitle')}</span>
+            <span className="ct-debug-row-desc">{t('settings.eventSdk.enableDesc')}</span>
+          </div>
+          <div className="ct-debug-row-control">
+            <Switch
+              isSelected={enabled}
+              isDisabled={loading || !ready}
+              aria-label={t('settings.eventSdk.enableTitle')}
+              onChange={(value) => void toggleEnabled(value)}
+            >
+              <Switch.Content>
+                <Switch.Control><Switch.Thumb /></Switch.Control>
+              </Switch.Content>
+            </Switch>
+          </div>
         </div>
-        <div className="ct-debug-row-control">
-          <Switch
-            isSelected={enabled}
-            isDisabled={loading || !ready}
-            aria-label={t('settings.eventSdk.enableTitle')}
-            onChange={(value) => void toggleEnabled(value)}
-          >
-            <Switch.Content>
-              <Switch.Control><Switch.Thumb /></Switch.Control>
-            </Switch.Content>
-          </Switch>
-        </div>
-      </div>
 
-      <div className="ct-debug-row">
-        <div className="ct-debug-row-copy">
-          <span className="ct-debug-row-title">{t('settings.eventSdk.endpointTitle')}</span>
-          <span className="ct-debug-row-desc">{t('settings.eventSdk.endpointDesc')}</span>
+        <div className="ct-debug-row">
+          <div className="ct-debug-row-copy">
+            <span className="ct-debug-row-title">{t('settings.eventSdk.endpointTitle')}</span>
+            <span className="ct-debug-row-desc">{t('settings.eventSdk.endpointDesc')}</span>
+          </div>
+          <div className="ct-debug-row-control">
+            <Code>{baseUrl}/v1</Code>
+          </div>
         </div>
-        <div className="ct-debug-row-control">
-          <code className="ct-debug-code">{baseUrl}/v1</code>
-        </div>
-      </div>
 
-      <div className="ct-debug-row is-stack">
-        <div className="ct-debug-row-copy">
-          <span className="ct-debug-row-title">{t('settings.eventSdk.tokenTitle')}</span>
-          <span className="ct-debug-row-desc">{t('settings.eventSdk.tokenDesc')}</span>
+        <div className="ct-debug-row is-stack">
+          <div className="ct-debug-row-copy">
+            <span className="ct-debug-row-title">{t('settings.eventSdk.tokenTitle')}</span>
+            <span className="ct-debug-row-desc">{t('settings.eventSdk.tokenDesc')}</span>
+          </div>
+          <div className="ct-debug-row-control">
+            <Input
+              fullWidth
+              readOnly
+              value={showToken ? token : maskedToken}
+              aria-label={t('settings.eventSdk.tokenTitle')}
+            />
+            <Button
+              size="sm"
+              variant="tertiary"
+              onClick={() => setShowToken((value) => !value)}
+            >
+              {showToken ? t('settings.eventSdk.hide') : t('settings.eventSdk.show')}
+            </Button>
+            <Button size="sm" onClick={() => void copyToken()}>
+              {t('settings.eventSdk.copy')}
+            </Button>
+            <Button size="sm" variant="tertiary" isDisabled={loading} onClick={() => setRotateOpen(true)}>
+              {t('settings.eventSdk.rotate')}
+            </Button>
+          </div>
         </div>
-        <div className="ct-debug-row-control">
-          <Input
-            className="ct-debug-token-input"
-            fullWidth
-            readOnly
-            value={showToken ? token : maskedToken}
-            aria-label={t('settings.eventSdk.tokenTitle')}
-          />
-          <Button
-            size="sm"
-            variant="tertiary"
-            onClick={() => setShowToken((value) => !value)}
-          >
-            {showToken ? t('settings.eventSdk.hide') : t('settings.eventSdk.show')}
-          </Button>
-          <Button size="sm" onClick={() => void copyToken()}>
-            {t('settings.eventSdk.copy')}
-          </Button>
-          <Button size="sm" variant="tertiary" isDisabled={loading} onClick={rotateToken}>
-            {t('settings.eventSdk.rotate')}
-          </Button>
-        </div>
-      </div>
-    </DebugPanel>
+      </DebugPanel>
+
+      <AlertDialog.Backdrop isOpen={rotateOpen} onOpenChange={setRotateOpen}>
+        <AlertDialog.Container>
+          <AlertDialog.Dialog>
+            <AlertDialog.CloseTrigger />
+            <AlertDialog.Header>
+              <AlertDialog.Icon status="danger" />
+              <AlertDialog.Heading>{t('settings.eventSdk.rotateTitle')}</AlertDialog.Heading>
+            </AlertDialog.Header>
+            <AlertDialog.Body>
+              <p>{t('settings.eventSdk.rotateBody')}</p>
+            </AlertDialog.Body>
+            <AlertDialog.Footer>
+              <Button slot="close" variant="tertiary">{t('settings.eventSdk.cancel')}</Button>
+              <Button slot="close" variant="danger" onClick={rotateToken}>{t('settings.eventSdk.rotateOk')}</Button>
+            </AlertDialog.Footer>
+          </AlertDialog.Dialog>
+        </AlertDialog.Container>
+      </AlertDialog.Backdrop>
+    </>
   )
 }

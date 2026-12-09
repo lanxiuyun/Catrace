@@ -9,15 +9,7 @@
 .ct-market-source-form h3 { margin: 0; font-size: 0.9375rem; font-weight: 650; color: var(--ct-text); }
 .ct-market-source-form > p { margin: 0; color: var(--ct-text-muted); font-size: 0.75rem; line-height: 1.6; }
 .ct-market-source-busy { display: flex; align-items: center; gap: 0.375rem; margin: 0; color: var(--ct-text-muted); font-size: 0.75rem; }
-.ct-market-source-options { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; margin: 0; padding: 0; border: 0; }
 .ct-market-source-block { border-radius: 0.625rem; }
-.ct-market-source-block:hover { background: var(--ct-surface-2); }
-.ct-market-source-option { display: flex; align-items: center; gap: 0.625rem; min-height: 2.625rem; padding: 0 0.5rem; border-radius: 0.625rem; color: var(--ct-text); font-size: 0.8125rem; cursor: pointer; }
-.ct-market-source-option input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--ct-accent); flex-shrink: 0; }
-.ct-market-source-option input:focus-visible { outline: 0.125rem solid var(--ct-accent); outline-offset: 0.1875rem; }
-.ct-market-source-option small { color: var(--ct-text-muted); font-size: 0.75rem; overflow-wrap: anywhere; }
-.ct-market-source-options:disabled .ct-market-source-block { opacity: 0.5; cursor: not-allowed; }
-.ct-market-source-options:disabled .ct-market-source-option { cursor: not-allowed; }
 .ct-market-source-custom { display: flex; flex-direction: column; gap: 0.5rem; padding: 0 0.5rem 0.625rem 2.125rem; }
 .ct-market-source-note { margin: 0; padding: 0 0.5rem 0.625rem 2.125rem; color: var(--ct-text-muted); font-size: 0.75rem; line-height: 1.6; }
 .ct-market-source-custom p { margin: 0; color: var(--ct-text-muted); font-size: 0.75rem; line-height: 1.6; }
@@ -25,16 +17,14 @@
 .ct-market-tabs .tabs__list { padding: 0.125rem; }
 .ct-market-tabs .tabs__tab { display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem; width: auto; height: 2rem; min-width: 5.5rem; padding-inline: 0.75rem; font-size: 0.8125rem; white-space: nowrap; }
 .ct-market-tabs .tabs__tab .ct-market-tab-count { padding: 0.0625rem 0.3125rem; border-radius: 0.25rem; background: var(--ct-surface-2); font-size: 0.625rem; font-variant-numeric: tabular-nums; }
-.ct-market-search { width: clamp(10rem, 22vw, 15rem); flex: 1 1 auto; min-width: 0; }
-.ct-market-search .search-field__group { width: 100%; height: 2.375rem; }
 .ct-market-tool-group { display: flex; align-items: center; flex-shrink: 0; gap: 0.25rem; }
 .ct-market-toolbar-btn { height: 2.375rem; padding-inline: 0.75rem; gap: 0.4375rem; font-size: 0.75rem; white-space: nowrap; }
 .ct-market-toolbar-icon { width: 2.375rem; height: 2.375rem; min-width: 2.375rem; padding: 0; }
 .ct-market-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 1rem; }
-.ct-market-card { min-width: 0; gap: 0; padding: 0; overflow: hidden; transition: box-shadow 0.22s cubic-bezier(0.2, 0, 0, 1), border-color 0.18s ease, transform 0.22s cubic-bezier(0.2, 0, 0, 1); }
+.ct-market-card { min-width: 0; gap: 0; padding: 0; overflow: hidden; transition: background-color 0.18s ease, box-shadow 0.22s cubic-bezier(0.2, 0, 0, 1), transform 0.22s cubic-bezier(0.2, 0, 0, 1); }
 /* Hover keeps the card surface quiet and answers with depth only. */
 @media (hover: hover) and (pointer: fine) {
-  .ct-market-card:hover { border-color: var(--ct-border-strong); box-shadow: var(--ct-shadow-card-hover); }
+  .ct-market-card:hover { background-color: var(--ct-card-hover-bg); box-shadow: var(--ct-shadow-card-hover); }
 }
 /* Press keeps the dashboard's tap response: shrink a hair. */
 .ct-market-card:has(.ct-market-card-open:active) { transform: scale(0.994); transition-duration: 0.09s; }
@@ -62,7 +52,6 @@
 .ct-market-card-copy h3 { margin: 0 0 0.3125rem; color: var(--ct-text); font-size: 0.9375rem; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; transition: color 0.18s ease; }
 .ct-market-card-copy > span { color: var(--ct-text-subtle); font-size: 0.6875rem; }
 .ct-market-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4375rem; }
-.ct-market-card-flag { display: inline-flex; align-items: center; gap: 0.1875rem; padding: 0 0.375rem; border-radius: 999rem; background: var(--ct-success-soft); color: var(--ct-success-strong); font-size: 0.6875rem; font-weight: 600; line-height: 1.7; }
 /* 版本行：仓库 HEAD 版本更新时写成「本机 → 仓库」。只用灰阶和字重分层（旧版本弱、新版本深），
    不给数字上强调色——颜色留给真正可点的控件。整段不换行，避免旧版本和新版本被拆到两行。 */
 .ct-market-version { display: inline-flex; align-items: baseline; gap: 0.25rem; }
@@ -79,11 +68,7 @@
 .ct-market-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; grid-column: 1 / -1; min-height: 15rem; gap: 0.625rem; padding: 2rem 1rem; color: var(--ct-text-subtle); text-align: center; }
 .ct-market-empty h3 { margin: 0.25rem 0 0; color: var(--ct-text-muted); font-size: 0.9375rem; font-weight: 600; }
 .ct-market-empty p { margin: 0; font-size: 0.8125rem; line-height: 1.6; }
-.ct-market-error { display: flex; align-items: flex-start; gap: 0.75rem; padding: 1rem; margin: 0 0 1rem; border: 1px solid var(--ct-border); border-radius: 0.75rem; background: var(--ct-surface); color: var(--ct-error); font-size: 0.8125rem; }
-.ct-market-error > svg { flex-shrink: 0; margin-top: 0.125rem; }
-.ct-market-error > div { flex: 1; min-width: 0; }
-.ct-market-error strong { font-size: 0.8125rem; font-weight: 600; }
-.ct-market-error p { margin: 0.375rem 0 0; color: var(--ct-text-muted); font-size: 0.75rem; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+.ct-market-error-content { gap: 0.25rem; min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------- 详情页头：整宽吸顶导航条 + 大标题 ----------
    详情是整页，不是内容栏里的弹层：导航条横跨整个滚动视口（像 macOS 工具栏），内容仍收在
@@ -181,7 +166,6 @@
 .ct-market-plugin-icon.is-large > img { width: 2.5rem; height: 2.5rem; }
 .ct-plugin-detail-identity h2 { margin: 0 0 0.375rem; color: var(--ct-text); font-weight: 700; line-height: 1.25; letter-spacing: -0.025em; font-size: 1.5rem; overflow-wrap: anywhere; }
 .ct-plugin-detail-identity h2:focus { outline: none; }
-.ct-plugin-tag { display: inline-flex; align-items: baseline; gap: 0.25rem; padding: 0.125rem 0.4375rem; border-radius: 0.3125rem; background: var(--ct-surface-2); color: var(--ct-text-muted); font-size: 0.6875rem; font-weight: 550; line-height: 1.5; }
 /* 描述收一行长度上限：13px 铺满 48.5rem 内容栏一行要 70+ 字，读起来散。 */
 .ct-plugin-detail-description { margin: 0.75rem 0 0 !important; max-width: 36rem; font-size: 0.8125rem !important; line-height: 1.7 !important; color: var(--ct-text-muted); }
 .ct-plugin-detail-body { display: flex; flex-direction: column; gap: 1rem; }
@@ -194,8 +178,7 @@
    会直接命中每个后代，只在 dd 上写 text 时里面的 <code> 仍然选不中，所以整行连同后代一起放开。 */
 .ct-market-installation dd,
 .ct-market-installation dd * { -webkit-user-select: text; user-select: text; cursor: text; }
-.ct-market-installation code { font-size: 0.6875rem; }
-.ct-market-remove-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 0.75rem; padding-top: 1rem; border-top: 1px solid var(--ct-border); }
+.ct-market-remove-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 0; padding-top: 1rem; }
 .ct-market-remove-row p { margin: 0; color: var(--ct-text-muted); font-size: 0.6875rem; line-height: 1.6; }
 .ct-market-remove-row .button { flex-shrink: 0; }
 .ct-market-confirm-actions { display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem; }
@@ -210,31 +193,14 @@
 /* Cards use stock HeroUI Card; only reminder-specific control sizes belong here. */
 .ct-rest-settings { width: 100%; display: flex; flex-direction: column; gap: 1.25rem; }
 .ct-rest-settings .ct-rest-slider { width: 8rem; }
-.ct-rest-settings .ct-rest-number { width: 9rem; }
 .ct-rest-settings .ct-rest-unit { font-size: 0.75rem; color: var(--ct-text-muted); }
 .ct-rest-settings .ct-rest-value { min-width: 2.5rem; text-align: right; font-size: 0.75rem; color: var(--ct-text-muted); font-variant-numeric: tabular-nums; }
 .ct-rest-background-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
-/* Shared setting rows. */
+/* Plugin installation group. */
 .ct-plugin-groups { display: flex; flex-direction: column; gap: 1rem; }
-.ct-plugin-group { padding: 1.125rem 1.25rem 1rem; background: var(--ct-surface); border: 1px solid var(--ct-border-card); border-radius: 1.125rem; }
+.ct-plugin-group { padding: 1.125rem 1.25rem 1rem; background: var(--ct-surface); border-radius: 1.125rem; }
 .ct-plugin-group-title { margin: 0 0 0.375rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.02em; color: var(--ct-text-muted); }
-.ct-plugin-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 1.25rem; padding: 0.75rem 0; }
-.ct-plugin-row:first-of-type { padding-top: 0; }
-.ct-plugin-row + .ct-plugin-row { border-top: 1px solid var(--ct-border); }
-.ct-plugin-row.is-stack { flex-direction: column; align-items: stretch; gap: 0.5rem; }
-.ct-plugin-row-copy { display: flex; flex-direction: column; gap: 0.1875rem; flex: 1 1 auto; min-width: 0; }
-.ct-plugin-row-title { font-size: 0.875rem; font-weight: 600; color: var(--ct-text); }
-.ct-plugin-row-desc { font-size: 0.75rem; line-height: 1.5; color: var(--ct-text-muted); }
-.ct-plugin-row-control { display: flex; align-items: center; justify-content: flex-end; gap: 0.75rem; flex: 0 0 auto; min-width: 0; }
-.ct-plugin-row.is-stack .ct-plugin-row-control { width: 100%; justify-content: flex-start; }
-.ct-plugin-row-control.is-slider { flex: 0 1 20rem; }
-.ct-plugin-row-control.is-slider .rt-SliderRoot { flex: 1 1 auto; min-width: 0; }
-/* Radix 多行输入的根是 .rt-TextAreaRoot（.rt-TextArea 是内部 textarea 的类名，选不中它）。
-   写错类名时文本域会缩成控件默认宽度（约 11rem），比同一张卡里的单行输入窄一大截，
-   长文案还会被自己的滚动条截掉。 */
-.ct-plugin-row-control .rt-TextFieldRoot, .ct-plugin-row-control .rt-TextAreaRoot { width: 100%; }
-.ct-plugin-select { min-width: 8rem; }
 .ct-plugin-value { flex-shrink: 0; min-width: 4rem; padding: 0.125rem 0.5rem; border-radius: 0.375rem; background: var(--ct-surface-2); text-align: right; font-family: var(--ct-font-mono); font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ct-text); white-space: nowrap; }
 .ct-plugins-page .rt-SliderRoot, .ct-plugin-detail .rt-SliderRoot { --slider-track-size: 0.25rem; --slider-thumb-size: 0.9375rem; }
 /* 轨道保持中性灰，已选段用主题色：iOS / macOS 的滑块都靠这段填充读「当前值在区间里的位置」，
@@ -289,15 +255,12 @@
   .ct-market-tabs { flex: 1; }
   .ct-market-tabs .tabs__list { width: 100%; }
   .ct-market-tools { width: 100%; }
-  .ct-market-search { width: auto; }
-  .ct-plugin-row { flex-direction: column; align-items: stretch; gap: 0.5rem; }
-  .ct-plugin-row-control.is-slider { flex: 1 1 auto; width: 100%; }
   .ct-market-installation dl > div { flex-direction: column; gap: 0.25rem; }
   .ct-market-installation dt { flex: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ct-market-spin { animation: none; }
-  .ct-market-card { transition: box-shadow 0.22s ease, border-color 0.18s ease; }
+  .ct-market-card { transition: box-shadow 0.22s ease; }
   .ct-market-card:has(.ct-market-card-open:active) { transform: none; }
   .ct-market-card.is-entering { animation: ct-market-card-fade 160ms ease-out both; }
   .ct-market-card-main { transition: none; }
@@ -315,8 +278,6 @@
   .ct-plugin-detail-nav.is-scrolled { background: var(--ct-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 @media (prefers-contrast: more) {
-  .ct-market-card, .ct-plugin-group { border-color: var(--ct-text-muted); }
   .ct-market-card-status, .ct-market-eyebrow { color: var(--ct-text-muted); }
-  .ct-market-card-flag { border: 1px solid currentColor; }
   .ct-plugin-detail-nav.is-scrolled { border-bottom-color: var(--ct-text-muted); }
 }
