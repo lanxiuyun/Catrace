@@ -165,6 +165,7 @@ impl Db {
         rows.collect()
     }
 
+    #[cfg(test)]
     pub fn insert_record(&self, timestamp: i64, is_active: bool, process_name: &str) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
@@ -172,6 +173,26 @@ impl Db {
             rusqlite::params![timestamp, if is_active { 1 } else { 0 }, process_name],
         )?;
         Ok(())
+    }
+
+    /// Read the minute's sources and write the fused record in one critical
+    /// section, so a concurrent plugin report cannot be lost between the two.
+    pub fn settle_record_from_sources(
+        &self,
+        timestamp: i64,
+        process_name: &str,
+    ) -> Result<Option<bool>> {
+        let conn = self.conn.lock().unwrap();
+        let sources = Self::activity_sources_for(&conn, timestamp)?;
+        if sources.is_empty() {
+            return Ok(None);
+        }
+        let active = crate::activity::resolve_from_sources(&sources);
+        conn.execute(
+            "INSERT OR REPLACE INTO records (timestamp, is_active, process_name) VALUES (?1, ?2, ?3)",
+            rusqlite::params![timestamp, if active { 1 } else { 0 }, process_name],
+        )?;
+        Ok(Some(active))
     }
 
     /// Upsert one source observation for a minute. Activity is monotonic inside
@@ -203,6 +224,13 @@ impl Db {
         timestamp: i64,
     ) -> Result<Vec<crate::activity::ActivitySource>> {
         let conn = self.conn.lock().unwrap();
+        Self::activity_sources_for(&conn, timestamp)
+    }
+
+    fn activity_sources_for(
+        conn: &Connection,
+        timestamp: i64,
+    ) -> Result<Vec<crate::activity::ActivitySource>> {
         let mut stmt = conn.prepare(
             "SELECT source, active FROM activity_sources
              WHERE timestamp = ?1 ORDER BY source",

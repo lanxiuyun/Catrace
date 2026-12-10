@@ -1154,21 +1154,22 @@ pub fn run() {
                             log_error!("db", "Failed to write fullscreen activity gate: {e}");
                         }
                     }
-                    let sources = match db_clone.get_activity_sources(timestamp) {
-                        Ok(sources) => sources,
+                    let active = match db_clone.settle_record_from_sources(timestamp, &process_name)
+                    {
+                        Ok(Some(active)) => active,
+                        Ok(None) => {
+                            log_debug!(
+                                "settle",
+                                "no activity sources (idle_sampled={idle_sampled}, media_available={}); leaving minute unknown",
+                                media_active.is_some()
+                            );
+                            continue;
+                        }
                         Err(e) => {
-                            log_error!("db", "Failed to read activity sources: {e}");
-                            Vec::new()
+                            log_error!("db", "Failed to settle activity sources: {e}");
+                            continue;
                         }
                     };
-                    if sources.is_empty() {
-                        log_debug!(
-                            "settle",
-                            "no activity sources (idle_sampled={idle_sampled}); leaving minute unknown"
-                        );
-                        continue;
-                    }
-                    let active = activity::resolve_from_sources(&sources);
                     // 逐分钟结算属高频诊断细节，降为 debug；活跃/休息的可见信号走 reminder/bus
                     log_debug!(
                         "settle",
@@ -1179,9 +1180,6 @@ pub fn run() {
                         is_fullscreen,
                         active
                     );
-                    if let Err(e) = db_clone.insert_record(timestamp, active, &process_name) {
-                        log_error!("db", "Failed to write to database: {}", e);
-                    }
                     let locale = db_clone.get_setting("locale", "zh-CN");
                     rest_plugin::on_minute_settled(
                         active,
