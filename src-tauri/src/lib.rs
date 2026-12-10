@@ -104,24 +104,24 @@ struct MediaDebugInfo {
 /// - 无音频输出 → 不活跃（接受静音看视频被误判为不活跃）。
 /// - 有音频输出 → 检查每个音频输出进程自身是否在白名单；
 ///   任一非白名单进程 → 活跃，全部白名单 → 不活跃。
-/// - 音频检测失败 → 不活跃。
+/// - 音频检测失败 → 未知（不写入来源）。
 #[cfg(windows)]
-fn is_media_active(whitelist: &[String]) -> bool {
-    media_audio::is_media_audio_active(whitelist)
+fn is_media_active(whitelist: &[String]) -> Option<bool> {
+    media_audio::is_media_audio_active(whitelist).ok()
 }
 
 /// 非 Windows：目前尚未实现系统级音频检测，媒体计入活跃暂不可用。
 #[cfg(not(windows))]
-fn is_media_active(_whitelist: &[String]) -> bool {
-    false
+fn is_media_active(_whitelist: &[String]) -> Option<bool> {
+    None
 }
 
 #[derive(Default)]
 pub struct ActivityState {
     /// 当前分钟累计的活跃秒数（2s 采样命中一次记 2 秒）。
     pub active_seconds: u32,
-    /// 当前平台是否有可用的系统 idle provider；没有时不伪造休息记录。
-    pub idle_available: bool,
+    /// 当前分钟是否至少成功读取过一次系统 idle。
+    pub idle_sampled: bool,
     /// 最近一次分钟结算时的媒体活跃结果，供 get_activity_snapshot 复用
     pub media_active_snapshot: bool,
     pub screen: activity::ScreenState,
@@ -222,7 +222,7 @@ async fn get_media_debug_info(
                 session.whitelisted =
                     media_audio::is_session_whitelisted(session, &whitelist_clone);
             }
-            let active = media_audio::is_media_audio_active(&whitelist_clone);
+            let active = media_audio::is_media_audio_active(&whitelist_clone).unwrap_or(false);
             (sessions, active, None)
         }
         Err(e) => (Vec::new(), false, Some(e)),
@@ -244,7 +244,7 @@ async fn get_media_debug_info(
     };
 
     let media_active = db.get_setting("video_active_enabled", "true") == "true"
-        && is_media_active(&whitelist_clone);
+        && is_media_active(&whitelist_clone).unwrap_or(false);
     let active = activity::resolve_active_with_sources(
         activity::minute_is_active(active_seconds),
         media_active,
@@ -1095,7 +1095,7 @@ pub fn run() {
                         let whitelist = media_whitelist_for_settle.lock().unwrap().clone();
                         is_media_active(&whitelist)
                     } else {
-                        false
+                        None
                     };
                     let is_fullscreen = window_manager::is_fullscreen_reminder_open(&app_handle);
                     let observed_at = chrono::Local::now().timestamp();
@@ -1110,23 +1110,25 @@ pub fn run() {
                     // 先短暂取出并清零活跃秒数，同时保存媒体/全屏快照，
                     // 后续写 DB、提醒、Toast 都不再持有 ActivityState 锁。
                     // 避免 Toast 定位读取同一个锁导致死锁。
-                    let (active_seconds, screen_active, idle_available) = {
+                    let (active_seconds, screen_active, idle_sampled) = {
                         let mut s = settle_state.lock().unwrap();
                         let active_seconds = s.active_seconds;
                         s.active_seconds = 0;
+                        let idle_sampled = s.idle_sampled;
+                        s.idle_sampled = false;
                         // 保存媒体快照，供 get_activity_snapshot 复用，避免前端轮询重复枚举音频会话
-                        s.media_active_snapshot = media_active;
-                        (active_seconds, s.screen.active(), s.idle_available)
+                        s.media_active_snapshot = media_active.unwrap_or(false);
+                        (active_seconds, s.screen.active(), idle_sampled)
                     };
 
                     // 先落本地来源；外部插件来源已经按同一分钟写入。最终活跃
                     // 只从来源表融合，避免结算层再维护一套优先级。
                     let input_active = activity::minute_is_active(active_seconds);
                     let mut local_sources = Vec::with_capacity(3);
-                    if idle_available {
+                    if idle_sampled {
                         local_sources.push((activity::SOURCE_INPUT, input_active));
                     }
-                    if media_enabled {
+                    if let Some(media_active) = media_active {
                         local_sources.push((activity::SOURCE_MEDIA, media_active));
                     }
                     if let Some(screen_active) = screen_active {
@@ -1162,7 +1164,7 @@ pub fn run() {
                     if sources.is_empty() {
                         log_debug!(
                             "settle",
-                            "no activity sources (idle_available={idle_available}); leaving minute unknown"
+                            "no activity sources (idle_sampled={idle_sampled}); leaving minute unknown"
                         );
                         continue;
                     }
@@ -1170,7 +1172,7 @@ pub fn run() {
                     // 逐分钟结算属高频诊断细节，降为 debug；活跃/休息的可见信号走 reminder/bus
                     log_debug!(
                         "settle",
-                        "active_seconds={} media={} screen={:?} fscreen={} active={}",
+                        "active_seconds={} media={:?} screen={:?} fscreen={} active={}",
                         active_seconds,
                         media_active,
                         screen_active,

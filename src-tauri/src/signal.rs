@@ -390,15 +390,15 @@ pub fn start_activity_sampling(
             eprintln!("[activity] system idle unavailable; activity sampling disabled");
             return;
         }
-        activity.lock().unwrap().idle_available = true;
         eprintln!("[activity] system idle sampling started");
         loop {
             thread::sleep(IDLE_SAMPLE_INTERVAL);
             let Some(idle_seconds) = probe.idle_seconds() else {
                 continue;
             };
+            let mut s = activity.lock().unwrap();
+            s.idle_sampled = true;
             if idle_seconds < IDLE_SAMPLE_INTERVAL.as_secs_f64() {
-                let mut s = activity.lock().unwrap();
                 s.active_seconds = add_active_sample(s.active_seconds);
             }
         }

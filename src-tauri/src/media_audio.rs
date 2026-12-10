@@ -207,11 +207,9 @@ fn is_any_session_active(sessions: &[AudioSessionInfo], whitelist: &[String]) ->
     })
 }
 
-pub fn is_media_audio_active(whitelist: &[String]) -> bool {
-    match list_audio_sessions() {
-        Ok(sessions) => is_any_session_active(&sessions, whitelist),
-        Err(_) => false,
-    }
+pub fn is_media_audio_active(whitelist: &[String]) -> Result<bool, String> {
+    let sessions = list_audio_sessions()?;
+    Ok(is_any_session_active(&sessions, whitelist))
 }
 
 pub fn default_whitelist() -> Vec<String> {
