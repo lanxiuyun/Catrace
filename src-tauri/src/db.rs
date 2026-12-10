@@ -244,23 +244,27 @@ impl Db {
         rows.collect()
     }
 
-    pub fn update_record_active(&self, timestamp: i64, is_active: bool) -> Result<usize> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "UPDATE records SET is_active = ?1 WHERE timestamp = ?2",
-            rusqlite::params![if is_active { 1 } else { 0 }, timestamp],
-        )
-    }
-
     /// Recompute a settled minute after a late source observation. This only
     /// repairs history; callers must not re-run reminder decisions.
-    pub fn recompute_record_active(&self, timestamp: i64) -> Result<()> {
-        let sources = self.get_activity_sources(timestamp)?;
+    pub fn recompute_record_active(&self, timestamp: i64, create_if_missing: bool) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let sources = Self::activity_sources_for(&conn, timestamp)?;
         if sources.is_empty() {
             return Ok(());
         }
         let active = crate::activity::resolve_from_sources(&sources);
-        self.update_record_active(timestamp, active)?;
+        if create_if_missing {
+            conn.execute(
+                "INSERT INTO records (timestamp, is_active, process_name) VALUES (?1, ?2, 'unknown')
+                 ON CONFLICT(timestamp) DO UPDATE SET is_active = excluded.is_active",
+                rusqlite::params![timestamp, if active { 1 } else { 0 }],
+            )?;
+        } else {
+            conn.execute(
+                "UPDATE records SET is_active = ?1 WHERE timestamp = ?2",
+                rusqlite::params![if active { 1 } else { 0 }, timestamp],
+            )?;
+        }
         Ok(())
     }
 
@@ -703,7 +707,40 @@ mod tests {
         db.upsert_activity_source(ts, "plugin.phone", true, ts)
             .unwrap();
 
-        db.recompute_record_active(ts).unwrap();
+        db.recompute_record_active(ts, false).unwrap();
+        assert_eq!(db.get_records_since(ts).unwrap(), vec![(ts, true)]);
+    }
+
+    #[test]
+    fn late_source_creates_a_missing_record() {
+        let db = Db::new(Path::new(":memory:")).unwrap();
+        let ts = start_of_day_ts();
+
+        db.recompute_record_active(ts, false).unwrap();
+        assert!(db.get_records_since(ts).unwrap().is_empty());
+
+        db.upsert_activity_source(ts, "plugin.phone", true, ts)
+            .unwrap();
+        db.recompute_record_active(ts, true).unwrap();
+        assert_eq!(db.get_records_since(ts).unwrap(), vec![(ts, true)]);
+    }
+
+    #[test]
+    fn settle_record_fuses_sources_or_leaves_the_minute_unknown() {
+        let db = Db::new(Path::new(":memory:")).unwrap();
+        let ts = start_of_day_ts();
+
+        assert_eq!(db.settle_record_from_sources(ts, "test.exe").unwrap(), None);
+        assert!(db.get_records_since(ts).unwrap().is_empty());
+
+        db.upsert_activity_source(ts, crate::activity::SOURCE_INPUT, false, ts)
+            .unwrap();
+        db.upsert_activity_source(ts, "plugin.phone", true, ts)
+            .unwrap();
+        assert_eq!(
+            db.settle_record_from_sources(ts, "test.exe").unwrap(),
+            Some(true)
+        );
         assert_eq!(db.get_records_since(ts).unwrap(), vec![(ts, true)]);
     }
 

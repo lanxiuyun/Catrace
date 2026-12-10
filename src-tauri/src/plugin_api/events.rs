@@ -65,7 +65,10 @@ pub(crate) fn record_plugin_activity_observation(
     db.upsert_activity_source(timestamp, &source, active, now)
         .map_err(|e| e.to_string())?;
     // Late observations repair the minute's history, but never re-run reminders.
-    db.recompute_record_active(timestamp)
+    // Only an already-finished minute may create a missing row; the current
+    // minute is written by the settle loop with its real process name.
+    let create_if_missing = timestamp <= now / 60 * 60;
+    db.recompute_record_active(timestamp, create_if_missing)
         .map_err(|e| e.to_string())
 }
 

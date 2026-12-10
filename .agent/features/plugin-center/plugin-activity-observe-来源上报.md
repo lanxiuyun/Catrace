@@ -26,7 +26,7 @@ await plugin.activity.observe({
 ## 迟到与历史
 
 - 当前分钟上报在 settle 时被融合。
-- 上一分钟或更早的迟到上报会更新 `activity_sources` 并重算 `records.is_active`，只修历史统计。
+- 上一分钟或更早的迟到上报会更新 `activity_sources` 并重算 `records.is_active`，只修历史统计；如果该分钟原本没有记录，会补一条 `process_name=unknown` 的记录。
 - 迟到数据不会重新执行久坐提醒判定，避免已经弹过的提醒被补发或撤销。
 
 ## Sidecar
