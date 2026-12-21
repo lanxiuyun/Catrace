@@ -701,6 +701,16 @@ fn get_fullscreen_settings(db: tauri::State<db::Db>) -> serde_json::Value {
     })
 }
 
+fn validate_fullscreen_settings(opacity: i64, fit_mode: &str) -> Result<(), String> {
+    if !(0..=100).contains(&opacity) {
+        return Err("opacity must be between 0 and 100".into());
+    }
+    if !matches!(fit_mode, "contain" | "cover" | "fill") {
+        return Err("fit_mode must be one of contain, cover, fill".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn set_fullscreen_settings(
     bg_image: String,
@@ -710,6 +720,8 @@ fn set_fullscreen_settings(
     db: tauri::State<db::Db>,
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
+    validate_fullscreen_settings(opacity, &fit_mode)?;
+
     let app_data_dir = app_handle
         .path()
         .app_data_dir()
@@ -1415,4 +1427,39 @@ pub fn run() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_fullscreen_settings;
+
+    #[test]
+    fn fullscreen_settings_accepts_supported_values() {
+        for opacity in [0, 1, 50, 99, 100] {
+            for fit_mode in ["contain", "cover", "fill"] {
+                assert!(
+                    validate_fullscreen_settings(opacity, fit_mode).is_ok(),
+                    "opacity={opacity}, fit_mode={fit_mode}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn fullscreen_settings_rejects_invalid_opacity() {
+        for opacity in [-1, 101, i64::MAX, i64::MIN] {
+            let error = validate_fullscreen_settings(opacity, "contain")
+                .expect_err("invalid opacity should fail");
+            assert!(error.contains("opacity"));
+        }
+    }
+
+    #[test]
+    fn fullscreen_settings_rejects_invalid_fit_mode() {
+        for fit_mode in ["", "Contain", "stretch", " contain", "cover "] {
+            let error = validate_fullscreen_settings(50, fit_mode)
+                .expect_err("invalid fit_mode should fail");
+            assert!(error.contains("fit_mode"));
+        }
+    }
 }

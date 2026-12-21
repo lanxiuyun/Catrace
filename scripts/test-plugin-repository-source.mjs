@@ -77,8 +77,10 @@ function harness(stored, cachedCatalog) {
   if (cachedCatalog) memory.set(CACHE_KEY, cachedCatalog)
   const disk = new Map(memory)
   const state = {
-    memory, disk, lists: [], installs: [], updates: [], moduleReloads: [], storeCalls: [], toasts: [], errors: [], listeners: [],
+    memory, disk, lists: [], localLists: [], toggles: [], installs: [], updates: [], moduleReloads: [], storeCalls: [], toasts: [], errors: [], listeners: [],
     onList: async repository => catalog(repository),
+    onLocalList: async () => [],
+    onToggle: async () => {},
     onInstall: async id => ({ id, name: 'Timer', version: '1' }),
     onUpdate: async id => ({ id, name: 'Timer', version: '2' }),
     onSave: async () => {},
@@ -96,7 +98,10 @@ function harness(stored, cachedCatalog) {
   }
   const api = {
     DEFAULT_PLUGIN_REPOSITORY: OFFICIAL,
-    listPluginCatalog: async () => [],
+    listPluginCatalog: async () => {
+      state.localLists.push(true)
+      return state.onLocalList()
+    },
     listExternalPlugins: async () => [],
     listRepositoryPlugins: async repository => {
       state.lists.push(repository)
@@ -110,7 +115,10 @@ function harness(stored, cachedCatalog) {
       state.updates.push(args)
       return state.onUpdate(...args)
     },
-    setExternalPluginEnabled: async () => { throw new Error('Unexpected toggle in repository-source test') },
+    setExternalPluginEnabled: async (id, enabled) => {
+      state.toggles.push([id, enabled])
+      return state.onToggle(id, enabled)
+    },
     uninstallExternalPlugin: async () => { throw new Error('Unexpected uninstall in repository-source test') },
   }
   const evaluate = (compiled, dependencies, filename) => {
@@ -403,4 +411,49 @@ test('mirror rate limiting gets its own message instead of a generic failure', a
   await h.mount()
   assert.equal(h.current.remoteError, 'pluginMarket.sourceRateLimited')
   assert.equal(h.current.repository, null)
+})
+
+const pluginEntry = enabled => ({
+  info: { id: 'demo', name: 'Demo', version: '1', enabled },
+  iconDataUrl: null,
+})
+
+test('toggle waits for backend persistence before quietly refreshing the local catalog', async () => {
+  const h = harness(OFFICIAL)
+  let persisted = false
+  const pending = deferred()
+  h.state.onLocalList = async () => [pluginEntry(persisted)]
+  h.state.onToggle = async (_id, enabled) => {
+    await pending.promise
+    persisted = enabled
+  }
+  const current = await h.mount()
+  assert.equal(current.installed[0].info.enabled, false)
+
+  const operation = current.toggle('demo', true)
+  await flush()
+  assert.equal(h.current.busyId, 'demo')
+  assert.deepEqual(h.state.toggles, [['demo', true]])
+  assert.equal(h.state.localLists.length, 1, 'catalog is not refreshed before the backend confirms')
+  assert.equal(h.current.installed[0].info.enabled, false, 'the switch does not optimistically flip')
+
+  pending.resolve()
+  assert.equal(await operation, true)
+  assert.equal(h.state.localLists.length, 2, 'catalog is reloaded after persistence succeeds')
+  assert.equal(h.current.installed[0].info.enabled, true)
+  assert.equal(h.current.busyId, null)
+})
+
+test('toggle failure reports an error and reloads backend truth without flipping the switch', async () => {
+  const h = harness(OFFICIAL)
+  h.state.onLocalList = async () => [pluginEntry(false)]
+  h.state.onToggle = async () => { throw new Error('disk full') }
+  const current = await h.mount()
+
+  assert.equal(await current.toggle('demo', true), false)
+  assert.equal(h.state.localLists.length, 2)
+  assert.equal(h.current.installed[0].info.enabled, false)
+  assert.equal(h.current.busyId, null)
+  assert.equal(h.state.toasts.length, 1)
+  assert.equal(h.state.toasts[0][1], 'error')
 })

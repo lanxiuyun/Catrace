@@ -156,20 +156,44 @@ pub(crate) fn set_rest_plugin_enabled(enabled: bool, app: tauri::AppHandle) -> R
 
 #[tauri::command]
 pub(crate) fn set_config(config: serde_json::Value, app: tauri::AppHandle) -> Result<(), String> {
-    let mut current = load_config(&app);
-    if let Some(v) = config.get("window_minutes").and_then(|v| v.as_i64()) {
-        current.window_minutes = v;
+    let current = load_config(&app);
+    let next = apply_config_patch(&current, &config)?;
+    save_config(&app, &next)
+}
+
+fn apply_config_patch(
+    current: &RestPluginConfig,
+    patch: &serde_json::Value,
+) -> Result<RestPluginConfig, String> {
+    let mut next = current.clone();
+    if let Some(value) = patch.get("window_minutes") {
+        next.window_minutes = validate_config_integer("window_minutes", value, 15, 120)?;
     }
-    if let Some(v) = config.get("break_minutes").and_then(|v| v.as_i64()) {
-        current.break_minutes = v;
+    if let Some(value) = patch.get("break_minutes") {
+        next.break_minutes = validate_config_integer("break_minutes", value, 1, 20)?;
     }
-    if let Some(v) = config
-        .get("snooze_interval_minutes")
-        .and_then(|v| v.as_i64())
-    {
-        current.snooze_interval_minutes = v;
+    if let Some(value) = patch.get("snooze_interval_minutes") {
+        next.snooze_interval_minutes =
+            validate_config_integer("snooze_interval_minutes", value, 1, 10)?;
     }
-    save_config(&app, &current)
+    Ok(next)
+}
+
+fn validate_config_integer(
+    key: &str,
+    value: &serde_json::Value,
+    min: i64,
+    max: i64,
+) -> Result<i64, String> {
+    let Some(number) = value.as_i64() else {
+        return Err(format!("{key} must be an integer between {min} and {max}"));
+    };
+    if !(min..=max).contains(&number) {
+        return Err(format!(
+            "{key} must be between {min} and {max} inclusive"
+        ));
+    }
+    Ok(number)
 }
 
 #[tauri::command]
@@ -665,5 +689,133 @@ mod tests {
         // 等待 2 秒（在测试中模拟时间流逝）
         std::thread::sleep(Duration::from_secs(2));
         assert!(!state.is_snoozed());
+    }
+
+    #[test]
+    fn config_patch_accepts_defaults() {
+        let current = RestPluginConfig::default();
+        let next = apply_config_patch(
+            &current,
+            &serde_json::json!({
+                "window_minutes": 45,
+                "break_minutes": 5,
+                "snooze_interval_minutes": 3,
+            }),
+        )
+        .unwrap();
+
+        assert!(next.enabled);
+        assert_eq!(next.window_minutes, 45);
+        assert_eq!(next.break_minutes, 5);
+        assert_eq!(next.snooze_interval_minutes, 3);
+        assert_eq!(next.title, "");
+        assert_eq!(next.body, "");
+    }
+
+    #[test]
+    fn config_patch_accepts_inclusive_boundaries() {
+        let current = RestPluginConfig::default();
+        for (window_minutes, break_minutes, snooze_interval_minutes) in [
+            (15_i64, 1_i64, 1_i64),
+            (120_i64, 20_i64, 10_i64),
+        ] {
+            let next = apply_config_patch(
+                &current,
+                &serde_json::json!({
+                    "window_minutes": window_minutes,
+                    "break_minutes": break_minutes,
+                    "snooze_interval_minutes": snooze_interval_minutes,
+                }),
+            )
+            .unwrap();
+            assert_eq!(next.window_minutes, window_minutes);
+            assert_eq!(next.break_minutes, break_minutes);
+            assert_eq!(next.snooze_interval_minutes, snooze_interval_minutes);
+        }
+    }
+
+    #[test]
+    fn config_patch_rejects_out_of_range_and_wrong_types() {
+        let current = RestPluginConfig::default();
+        let invalid_patches = [
+            serde_json::json!({ "window_minutes": 14 }),
+            serde_json::json!({ "window_minutes": 0 }),
+            serde_json::json!({ "window_minutes": -1 }),
+            serde_json::json!({ "window_minutes": 121 }),
+            serde_json::json!({ "window_minutes": "45" }),
+            serde_json::json!({ "window_minutes": 45.0 }),
+            serde_json::json!({ "window_minutes": null }),
+            serde_json::json!({ "break_minutes": 0 }),
+            serde_json::json!({ "break_minutes": -1 }),
+            serde_json::json!({ "break_minutes": 21 }),
+            serde_json::json!({ "break_minutes": "5" }),
+            serde_json::json!({ "break_minutes": 5.0 }),
+            serde_json::json!({ "break_minutes": null }),
+            serde_json::json!({ "snooze_interval_minutes": 0 }),
+            serde_json::json!({ "snooze_interval_minutes": -1 }),
+            serde_json::json!({ "snooze_interval_minutes": 11 }),
+            serde_json::json!({ "snooze_interval_minutes": "3" }),
+            serde_json::json!({ "snooze_interval_minutes": 3.0 }),
+            serde_json::json!({ "snooze_interval_minutes": null }),
+        ];
+
+        for patch in invalid_patches {
+            let error = apply_config_patch(&current, &patch)
+                .expect_err("invalid config patch should fail");
+            assert!(
+                error.contains("window_minutes")
+                    || error.contains("break_minutes")
+                    || error.contains("snooze_interval_minutes"),
+                "error should name the invalid field: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn config_patch_preserves_omitted_fields() {
+        let current = RestPluginConfig {
+            enabled: false,
+            window_minutes: 60,
+            break_minutes: 7,
+            snooze_interval_minutes: 4,
+            title: "休息".into(),
+            body: "站起来走走".into(),
+        };
+        let next =
+            apply_config_patch(&current, &serde_json::json!({ "break_minutes": 9 })).unwrap();
+
+        assert!(!next.enabled);
+        assert_eq!(next.window_minutes, 60);
+        assert_eq!(next.break_minutes, 9);
+        assert_eq!(next.snooze_interval_minutes, 4);
+        assert_eq!(next.title, "休息");
+        assert_eq!(next.body, "站起来走走");
+    }
+
+    #[test]
+    fn invalid_config_patch_does_not_mutate_current() {
+        let current = RestPluginConfig {
+            enabled: true,
+            window_minutes: 60,
+            break_minutes: 7,
+            snooze_interval_minutes: 4,
+            title: "休息".into(),
+            body: "站起来走走".into(),
+        };
+        let result = apply_config_patch(
+            &current,
+            &serde_json::json!({
+                "window_minutes": 90,
+                "break_minutes": 21,
+            }),
+        );
+
+        assert!(result.is_err());
+        assert!(current.enabled);
+        assert_eq!(current.window_minutes, 60);
+        assert_eq!(current.break_minutes, 7);
+        assert_eq!(current.snooze_interval_minutes, 4);
+        assert_eq!(current.title, "休息");
+        assert_eq!(current.body, "站起来走走");
     }
 }
