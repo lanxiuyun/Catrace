@@ -4,7 +4,7 @@
 
 ## 屏幕状态模式
 
-设置 → 活跃判定方式 →「用屏幕状态判定活跃」，默认关闭。开启后，只有未锁屏且亮屏才判活跃，锁屏或熄屏均判休息，覆盖输入/媒体判断；全屏休息提醒始终优先算休息。设置只展示开关，不展示亮屏/熄屏状态标签。
+设置 → 活跃判定方式 →「用屏幕状态判定活跃」，默认关闭。开启后，只有未锁屏且亮屏才判活跃，锁屏或熄屏均判休息，覆盖输入/媒体判断；全屏休息提醒每分钟累计达到 15 秒时优先算休息。设置只展示开关，不展示亮屏/熄屏状态标签。
 
 - Linux 与 Windows 支持；macOS 等其他平台沿用系统通知转发的交互：开关置灰，显示「当前平台不支持」。
 - Windows 通过 WTS `WTSSessionInfoEx` 读取当前会话是否锁屏，通过 `GUID_CONSOLE_DISPLAY_STATE` 的 `WM_POWERBROADCAST` 通知缓存显示器开关状态。隐藏消息窗只用于接收电源通知，关闭模式后销毁。
@@ -19,13 +19,14 @@
 `records.is_active` 不再只由键鼠 / 媒体 / 屏幕直接算出，而是从分钟级来源表融合：
 
 - `activity_sources(timestamp, source, active, observed_at)`：一行代表该来源这一分钟捕获到了数据；`active=1` 表示有正向证据，`active=0` 表示捕获到了但没有活跃证据。
-- 本地结算写 `input`、`media`、`screen`；全屏休息写 `host.fullscreen` gate；外部插件写 `plugin.<插件 id>.<来源名>`。
+- 本地结算写 `input`、`media`、`screen`；全屏休息窗每 2 秒现场检查是否存在并累计本分钟秒数，累计达到 15 秒才写 `host.fullscreen` gate；外部插件写 `plugin.<插件 id>.<来源名>`。
 - 融合规则：插件正向来源任一为 1 → 活跃；否则沿用 `screen ?? input || media`；`host.fullscreen` 始终强制休息。
 - 没有来源行 = 这一分钟没有采集到，不是“明确无活动”；idle 读取失败、媒体检测不可用或失败时不写对应来源。应用未启动或采集不可用留下的无记录分钟，提醒历史查询会按连续休息统计；当前休息计时仍只认真实记录，不把未运行期间补成休息。迟到来源只重算 `records` 历史，不重放久坐提醒。
 - 外部来源入口是 `plugin.activity.observe`，详见 [插件来源上报](../plugin-center/plugin-activity-observe-来源上报.md)。
 
 > 采样实现下沉到 `src-tauri/src/signal.rs`。
 > `ActivityState.active_seconds` 是当前分钟活跃秒数；2 秒 idle 采样命中一次 +2 秒。
+> `ActivityState.fullscreen_seconds` 是当前分钟全屏休息窗累计存在的秒数；每 2 秒现场查窗口存在性，达到 15 秒结算时写 `host.fullscreen`。
 > [signal-collection-schema-and-privacy.md](../../architecture/desktop-event-os/signal-collection-schema-and-privacy.md)。
 
 ## 涉及文件

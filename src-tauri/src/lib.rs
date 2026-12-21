@@ -75,6 +75,24 @@ fn start_activity_sampling(
     signal::start_activity_sampling(state, started);
 }
 
+const FULLSCREEN_SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
+const FULLSCREEN_SAMPLE_SECONDS: u32 = 2;
+const FULLSCREEN_SECONDS_CAP: u32 = 60;
+
+fn start_fullscreen_sampling(state: Arc<Mutex<ActivityState>>, app_handle: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(FULLSCREEN_SAMPLE_INTERVAL).await;
+            if window_manager::is_fullscreen_reminder_open(&app_handle) {
+                let mut activity = state.lock().unwrap();
+                activity.fullscreen_seconds =
+                    (activity.fullscreen_seconds + FULLSCREEN_SAMPLE_SECONDS)
+                        .min(FULLSCREEN_SECONDS_CAP);
+            }
+        }
+    });
+}
+
 // ------------------------------------------------------------------
 // 媒体计入活跃检测
 // ------------------------------------------------------------------
@@ -122,6 +140,8 @@ pub struct ActivityState {
     pub active_seconds: u32,
     /// 当前分钟是否至少成功读取过一次系统 idle。
     pub idle_sampled: bool,
+    /// 当前分钟全屏休息提醒累计存在的秒数。
+    pub fullscreen_seconds: u32,
     /// 最近一次分钟结算时的媒体活跃结果，供 get_activity_snapshot 复用
     pub media_active_snapshot: bool,
     pub screen: activity::ScreenState,
@@ -1047,6 +1067,7 @@ pub fn run() {
                 state.clone(),
                 activity_sampling_started.clone(),
             );
+            start_fullscreen_sampling(state.clone(), app.app_handle().clone());
 
             // 预创建 Toast 窗口（隐藏），避免通知到达时动态创建抢焦点；
             // 轻量模式下不预创建，首次通知到达时按需重建
@@ -1097,7 +1118,8 @@ pub fn run() {
                     } else {
                         None
                     };
-                    let is_fullscreen = window_manager::is_fullscreen_reminder_open(&app_handle);
+                    let is_fullscreen_now =
+                        window_manager::is_fullscreen_reminder_open(&app_handle);
                     let observed_at = chrono::Local::now().timestamp();
                     let timestamp = observed_at / 60 * 60;
 
@@ -1110,15 +1132,22 @@ pub fn run() {
                     // 先短暂取出并清零活跃秒数，同时保存媒体/全屏快照，
                     // 后续写 DB、提醒、Toast 都不再持有 ActivityState 锁。
                     // 避免 Toast 定位读取同一个锁导致死锁。
-                    let (active_seconds, screen_active, idle_sampled) = {
+                    let (active_seconds, screen_active, idle_sampled, fullscreen_seconds) = {
                         let mut s = settle_state.lock().unwrap();
                         let active_seconds = s.active_seconds;
                         s.active_seconds = 0;
                         let idle_sampled = s.idle_sampled;
                         s.idle_sampled = false;
+                        let fullscreen_seconds = s.fullscreen_seconds;
+                        s.fullscreen_seconds = 0;
                         // 保存媒体快照，供 get_activity_snapshot 复用，避免前端轮询重复枚举音频会话
                         s.media_active_snapshot = media_active.unwrap_or(false);
-                        (active_seconds, s.screen.active(), idle_sampled)
+                        (
+                            active_seconds,
+                            s.screen.active(),
+                            idle_sampled,
+                            fullscreen_seconds,
+                        )
                     };
 
                     // 先落本地来源；外部插件来源已经按同一分钟写入。最终活跃
@@ -1144,7 +1173,8 @@ pub fn run() {
                             log_error!("db", "Failed to write activity source {source}: {e}");
                         }
                     }
-                    if is_fullscreen {
+                    let fullscreen_gate = activity::fullscreen_gate_applies(fullscreen_seconds);
+                    if fullscreen_gate {
                         if let Err(e) = db_clone.upsert_activity_source(
                             timestamp,
                             activity::SOURCE_FULLSCREEN,
@@ -1173,11 +1203,13 @@ pub fn run() {
                     // 逐分钟结算属高频诊断细节，降为 debug；活跃/休息的可见信号走 reminder/bus
                     log_debug!(
                         "settle",
-                        "active_seconds={} media={:?} screen={:?} fscreen={} active={}",
+                        "active_seconds={} media={:?} screen={:?} fullscreen_seconds={} fullscreen_gate={} fscreen_now={} active={}",
                         active_seconds,
                         media_active,
                         screen_active,
-                        is_fullscreen,
+                        fullscreen_seconds,
+                        fullscreen_gate,
+                        is_fullscreen_now,
                         active
                     );
                     let locale = db_clone.get_setting("locale", "zh-CN");
@@ -1188,7 +1220,7 @@ pub fn run() {
                         &locale,
                         &db_clone,
                         &store_for_settle,
-                        is_fullscreen,
+                        fullscreen_gate,
                         &event_bus_for_settle,
                     );
 

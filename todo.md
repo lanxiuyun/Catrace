@@ -1,4 +1,3 @@
-全屏休息提醒的分钟判定只在结算瞬间采样：记录窗口打开/关闭时间，处理一分钟内中途开关导致的误判
 codex 跳转APP对话 https://github.com/bohu8264/N-Agent-Bridge/releases/tag/v0.15.0-development
 sms活跃提醒有bug，我那一分钟前30秒活跃了，后30秒去厕所了，可能就错过了这个通知。所有活跃提醒都有这个bug
 api 调整为 webhook?先了解一下先
@@ -8,6 +7,7 @@ api 调整为 webhook?先了解一下先
 发小红书
 
 ## 已完成
+全屏休息提醒按分钟累计窗口存在时间（每 2 秒采样，>=15 秒写强制休息），处理中途开关误判
 用React来重构
 dsh 通知，dsh小窗模式
 测试 toast window 弹出是否会影响全屏游戏

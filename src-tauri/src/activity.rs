@@ -9,6 +9,7 @@ pub const SOURCE_MEDIA: &str = "media";
 pub const SOURCE_SCREEN: &str = "screen";
 pub const SOURCE_FULLSCREEN: &str = "host.fullscreen";
 pub const MIN_ACTIVE_SECONDS: u32 = 15;
+pub const FULLSCREEN_GATE_MIN_SECONDS: u32 = 15;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivitySource {
@@ -30,6 +31,10 @@ pub fn has_active_plugin_source(sources: &[ActivitySource]) -> bool {
 
 pub fn minute_is_active(active_seconds: u32) -> bool {
     active_seconds >= MIN_ACTIVE_SECONDS
+}
+
+pub fn fullscreen_gate_applies(fullscreen_seconds: u32) -> bool {
+    fullscreen_seconds >= FULLSCREEN_GATE_MIN_SECONDS
 }
 
 /// A known screen state replaces input/media detection. Fullscreen breaks always win.
@@ -284,6 +289,13 @@ mod tests {
         assert!(!minute_is_active(14));
         assert!(minute_is_active(15));
         assert!(minute_is_active(16));
+    }
+
+    #[test]
+    fn fullscreen_gate_needs_fifteen_seconds() {
+        assert!(!fullscreen_gate_applies(14));
+        assert!(fullscreen_gate_applies(15));
+        assert!(fullscreen_gate_applies(60));
     }
 
     #[test]
