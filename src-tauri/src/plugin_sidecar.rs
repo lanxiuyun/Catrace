@@ -1029,20 +1029,13 @@ fn handle_stdout_line(
                 return;
             }
             let response = match ensure_sidecar_plugin_usable(plugins, plugin_id).and_then(|_| {
-                let serde_json::Value::Object(mut incoming) = config else {
+                let serde_json::Value::Object(incoming) = config else {
                     return Err("plugin config must be a JSON object".into());
                 };
-                // 与 webview 版 set_plugin_config 同约定：enabled 归宿主管，
-                // payload 未显式携带时保留存量值，防止 sidecar 整写覆盖开关。
-                if !incoming.contains_key("enabled") {
-                    if let Some(prev) =
-                        crate::plugin_config::get_plugin_config_entry(app, plugin_id, "enabled")?
-                    {
-                        incoming.insert("enabled".into(), prev);
-                    }
-                }
-                let value = serde_json::Value::Object(incoming);
-                crate::plugin_config::set_plugin_config(app, plugin_id, &value)?;
+                // 与 WebView 共用同一入口：缺省保留 `enabled`，并在同一临界区完成读改写。
+                crate::plugin_config::set_plugin_config_preserving_enabled(
+                    app, plugin_id, incoming,
+                )?;
                 // 设置面板开着时应刷新（同 webview 写路径的广播约定）
                 let _ = app.emit(
                     "catrace:plugin-config-changed",

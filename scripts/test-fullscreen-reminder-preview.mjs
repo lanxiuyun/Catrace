@@ -58,11 +58,24 @@ function hooks() {
 
 function harness(locale = 'en-US', apiOverrides = {}) {
   const modules = new Map(), instances = new Map(), timers = new Map(), observers = []
+  const dispatched = [], toastCalls = []
   let active, nextTimer = 0
   const react = { ...React }
   for (const name of ['useState', 'useRef', 'useMemo', 'useEffect']) react[name] = (...args) => active.api[name](...args)
   react.useLayoutEffect = react.useEffect
   const unexpected = () => { throw new Error('Unexpected host/native call') }
+  const window = {
+    dispatchEvent: event => {
+      dispatched.push({ type: event.type, detail: event.detail })
+      return true
+    },
+  }
+  class CustomEvent {
+    constructor(type, init = {}) {
+      this.type = type
+      this.detail = init.detail
+    }
+  }
   const schedule = fn => { const id = ++nextTimer; timers.set(id, fn); return id }
   const cancel = id => timers.delete(id)
   class ResizeObserver {
@@ -87,7 +100,7 @@ function harness(locale = 'en-US', apiOverrides = {}) {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
     }).outputText)
     runInNewContext(compiled.get(path), {
-      exports, console, ResizeObserver,
+      exports, console, ResizeObserver, window, CustomEvent,
       setTimeout: schedule, clearTimeout: cancel, setInterval: schedule, clearInterval: cancel,
       require(id) {
         if (id.endsWith('.css')) return {}
@@ -100,7 +113,7 @@ function harness(locale = 'en-US', apiOverrides = {}) {
         if (relative === 'src/api/tauri.ts' && api) return api
         if (relative === 'src/app/i18n.ts') return { useT: () => t }
         if (relative === 'src/app/store.ts') return { useShellStore: select => select({ locale }) }
-        if (relative === 'src/app/ui/toast.ts') return { showToast: unexpected }
+        if (relative === 'src/app/ui/toast.tsx') return { showToast: (...args) => toastCalls.push(args) }
         if (relative.endsWith('/PluginCenter.tsx')) return { PluginCenter: primitive }
         if (relative.endsWith('/PluginSettingRow.tsx')) return { PluginSettingRow: primitive }
         return evaluate(relative)
@@ -111,7 +124,7 @@ function harness(locale = 'en-US', apiOverrides = {}) {
   }
   api = { ...evaluate('src/api/tauri.ts'), ...apiOverrides }
   return {
-    evaluate, api, observers, t,
+    evaluate, api, observers, t, dispatched, toastCalls,
     render(path, name, props = {}, key = path) {
       active = instances.get(key) ?? hooks(); instances.set(key, active); active.begin()
       return evaluate(path)[name](props)
@@ -421,6 +434,60 @@ test('native fullscreen controller feeds the shared scene saved transforms and z
   assert.ok(saves.length > 0)
   assert.equal(saves.at(-1)[1], 0)
   assert.equal(JSON.parse(saves.at(-1)[3]).body.x, 37)
+})
+
+const restPluginsApi = overrides => ({
+  getConfig: async () => ({ enabled: true, window_minutes: 45, break_minutes: 5, snooze_interval_minutes: 3 }),
+  getReminderMode: async () => 'toast',
+  getFullscreenSettings: async () => ({ bg_image: '', opacity: 80, fit_mode: 'contain', element_transforms: '' }),
+  getReminderText: async () => ({ title: '', body: '' }),
+  ...overrides,
+})
+
+const pluginsCenter = h => descendants(h.render(pluginsPath, 'Plugins'))
+  .find(node => typeof node.props.onToggleRest === 'function')
+
+test('built-in rest plugin toggle dispatches success only after backend persistence', async () => {
+  let finish
+  const h = harness('en-US', restPluginsApi({
+    setRestPluginEnabled: () => new Promise(resolve => { finish = resolve }),
+  }))
+  h.render(pluginsPath, 'Plugins')
+  h.commit(pluginsPath)
+  await flush()
+  const center = pluginsCenter(h)
+  assert.equal(typeof center.props.onToggleRest, 'function')
+
+  center.props.onToggleRest(false)
+  await flush()
+  assert.equal(h.dispatched.length, 0, 'the switch does not broadcast success before persistence')
+  assert.equal(h.toastCalls.length, 0)
+  assert.equal(pluginsCenter(h).props.restEnabled, true)
+
+  finish()
+  await flush()
+  assert.deepEqual(plain(h.dispatched), [{
+    type: 'catrace:plugin-enabled-changed',
+    detail: { id: 'rest', enabled: false },
+  }])
+  h.unmount(pluginsPath)
+})
+
+test('built-in rest plugin toggle failure reports an error without broadcasting success', async () => {
+  const h = harness('en-US', restPluginsApi({
+    setRestPluginEnabled: async () => { throw new Error('disk full') },
+  }))
+  h.render(pluginsPath, 'Plugins')
+  h.commit(pluginsPath)
+  await flush()
+  pluginsCenter(h).props.onToggleRest(false)
+  await flush()
+
+  assert.equal(h.dispatched.length, 0)
+  assert.equal(pluginsCenter(h).props.restEnabled, true)
+  assert.equal(h.toastCalls.length, 1)
+  assert.equal(h.toastCalls[0][1], 'error')
+  h.unmount(pluginsPath)
 })
 
 
