@@ -101,6 +101,20 @@ enum SidecarOutput {
         #[serde(rename = "requestId")]
         request_id: String,
     },
+    #[serde(rename = "activity.get_minute")]
+    ActivityGetMinute {
+        #[serde(default)]
+        v: Option<u32>,
+        #[serde(rename = "requestId")]
+        request_id: String,
+    },
+    #[serde(rename = "activity.get_now")]
+    ActivityGetNow {
+        #[serde(default)]
+        v: Option<u32>,
+        #[serde(rename = "requestId")]
+        request_id: String,
+    },
     #[serde(rename = "activity.observe")]
     ActivityObserve {
         #[serde(default)]
@@ -831,49 +845,13 @@ fn handle_stdout_line(
             reply_sidecar(manager, plugin_id, &response);
         }
         SidecarOutput::ActivityGet { v, request_id } => {
-            if v != Some(1) {
-                log_warn!(
-                    "plugin-sidecar",
-                    "[{plugin_id}] activity.get rejected: unsupported protocol {v:?}"
-                );
-                return;
-            }
-            let response = match ensure_sidecar_plugin_usable(plugins, plugin_id).and_then(|_| {
-                let activity = app.state::<Arc<Mutex<crate::ActivityState>>>();
-                let db = app.state::<crate::db::Db>();
-                let sources = db
-                    .get_activity_sources(crate::activity::current_record_timestamp())
-                    .unwrap_or_default();
-                let state = activity.lock().map_err(|e| e.to_string())?;
-                let fullscreen_active = crate::window_manager::is_fullscreen_reminder_open(app);
-                let active = crate::activity::resolve_active_with_sources(
-                    state.active_seconds > 0,
-                    state.media_active_snapshot,
-                    state.screen.active(),
-                    &sources,
-                    fullscreen_active,
-                );
-                Ok(serde_json::json!({
-                    "active": active,
-                    "at": chrono::Utc::now().timestamp_millis(),
-                }))
-            }) {
-                Ok(result) => serde_json::json!({
-                    "v": 1,
-                    "op": "response",
-                    "requestId": request_id,
-                    "ok": true,
-                    "result": result,
-                }),
-                Err(error) => serde_json::json!({
-                    "v": 1,
-                    "op": "response",
-                    "requestId": request_id,
-                    "ok": false,
-                    "error": error,
-                }),
-            };
-            reply_sidecar(manager, plugin_id, &response);
+            handle_sidecar_activity(app, plugins, manager, plugin_id, v, request_id, false)
+        }
+        SidecarOutput::ActivityGetMinute { v, request_id } => {
+            handle_sidecar_activity(app, plugins, manager, plugin_id, v, request_id, false)
+        }
+        SidecarOutput::ActivityGetNow { v, request_id } => {
+            handle_sidecar_activity(app, plugins, manager, plugin_id, v, request_id, true)
         }
         SidecarOutput::ActivityObserve {
             v,
@@ -1070,6 +1048,83 @@ fn ensure_sidecar_plugin_usable(plugins: &PluginManager, plugin_id: &str) -> Res
     plugins.ensure_enabled(plugin_id)
 }
 
+fn sidecar_activity_result(
+    app: &tauri::AppHandle,
+    plugins: &PluginManager,
+    plugin_id: &str,
+    now_mode: bool,
+) -> Result<serde_json::Value, String> {
+    ensure_sidecar_plugin_usable(plugins, plugin_id)?;
+    let activity = app.state::<Arc<Mutex<crate::ActivityState>>>();
+    let fullscreen_active = crate::window_manager::is_fullscreen_reminder_open(app);
+    let active = if now_mode {
+        let state = activity.lock().map_err(|e| e.to_string())?;
+        let input_active = crate::activity::input_is_active_now(
+            state.last_active_sample_at,
+            std::time::Instant::now(),
+        );
+        crate::activity::resolve_now_active(
+            input_active,
+            state.media_active_snapshot,
+            state.screen.active(),
+            fullscreen_active,
+        )
+    } else {
+        let db = app.state::<crate::db::Db>();
+        let sources = db
+            .get_activity_sources(crate::activity::current_record_timestamp())
+            .unwrap_or_default();
+        let state = activity.lock().map_err(|e| e.to_string())?;
+        let fullscreen_gate = crate::activity::fullscreen_gate_applies(state.fullscreen_seconds);
+        crate::activity::resolve_minute_active(
+            state.active_seconds,
+            state.media_active_snapshot,
+            state.screen.active(),
+            &sources,
+            fullscreen_gate,
+        )
+    };
+    Ok(serde_json::json!({
+        "active": active,
+        "at": chrono::Utc::now().timestamp_millis(),
+    }))
+}
+
+fn handle_sidecar_activity(
+    app: &tauri::AppHandle,
+    plugins: &PluginManager,
+    manager: &PluginSidecarManager,
+    plugin_id: &str,
+    v: Option<u32>,
+    request_id: String,
+    now_mode: bool,
+) {
+    if v != Some(1) {
+        log_warn!(
+            "plugin-sidecar",
+            "[{plugin_id}] activity request rejected: unsupported protocol {v:?}"
+        );
+        return;
+    }
+    let response = match sidecar_activity_result(app, plugins, plugin_id, now_mode) {
+        Ok(result) => serde_json::json!({
+            "v": 1,
+            "op": "response",
+            "requestId": request_id,
+            "ok": true,
+            "result": result,
+        }),
+        Err(error) => serde_json::json!({
+            "v": 1,
+            "op": "response",
+            "requestId": request_id,
+            "ok": false,
+            "error": error,
+        }),
+    };
+    reply_sidecar(manager, plugin_id, &response);
+}
+
 fn reply_sidecar(manager: &PluginSidecarManager, plugin_id: &str, response: &serde_json::Value) {
     let stdin = manager
         .running
@@ -1220,6 +1275,22 @@ mod tests {
         assert!(matches!(
             activity,
             SidecarOutput::ActivityGet { request_id, .. } if request_id == "a1"
+        ));
+        let activity_minute = serde_json::from_str::<SidecarOutput>(
+            r#"{"v":1,"op":"activity.get_minute","requestId":"a1m"}"#,
+        )
+        .expect("activity.get_minute parses");
+        assert!(matches!(
+            activity_minute,
+            SidecarOutput::ActivityGetMinute { request_id, .. } if request_id == "a1m"
+        ));
+        let activity_now = serde_json::from_str::<SidecarOutput>(
+            r#"{"v":1,"op":"activity.get_now","requestId":"a1n"}"#,
+        )
+        .expect("activity.get_now parses");
+        assert!(matches!(
+            activity_now,
+            SidecarOutput::ActivityGetNow { request_id, .. } if request_id == "a1n"
         ));
         let observe = serde_json::from_str::<SidecarOutput>(
             r#"{"v":1,"op":"activity.observe","requestId":"a2","source":"phone","active":true}"#,

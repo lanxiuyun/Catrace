@@ -65,6 +65,7 @@ React 主窗中的插件管理页：**已安装 / 发现 + 整页详情**。默�
 - [启停与列表同步](插件开关必须在持久化成功后再刷新列表.md)：持久化后更新。
 - [sidecar 生命周期](sidecar启停与目录刷新边界.md)：单插件开关与后台同步边界。
 - [插件活动记录](plugin-activity-getRecords-历史分钟记录.md)：读取过往分钟记录。
+- [活跃查询：getMinute 与 getNow](plugin-activity-getMinute-与-getNow.md)：分钟最终活跃与此刻本机活跃两个口径。
 - [插件来源上报](plugin-activity-observe-来源上报.md)：让手机、平板、坐垫等来源参与分钟活跃融合。
 - [Node 运行环境](Node运行环境与便携安装接口.md)：命令解析、便携安装 API 与当前界面边界。
 - [资源异常观测](插件异常标签如何判定和保持不拦截.md)：诊断阈值与不拦截原则。

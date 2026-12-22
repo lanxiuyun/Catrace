@@ -89,7 +89,7 @@ function memoryFacade(id) {
     config: { get: record('config.get', () => state.config), set: record('config.set', (next) => { state.config = { ...state.config, ...next } }) },
     storage: { get: record('storage.get', (key) => state.storage.get(key) ?? null), set: record('storage.set', (key, value) => state.storage.set(key, value)), remove: record('storage.remove', (key) => state.storage.delete(key)) },
     events: { publish: record('events.publish', { eventId: 'test-event' }), close: record('events.close') },
-    activity: { get: record('activity.get', { active: true, count: 1 }), getRecords: record('activity.getRecords', []), getLastRealRest: record('activity.getLastRealRest', null) },
+    activity: { get: record('activity.get', { active: true, count: 1 }), getMinute: record('activity.getMinute', { active: true, count: 1 }), getNow: record('activity.getNow', { active: true, count: 1 }), getRecords: record('activity.getRecords', []), getLastRealRest: record('activity.getLastRealRest', null) },
     audio: { play: record('audio.play', 'test-playback'), stop: record('audio.stop'), pause: record('audio.pause'), resume: record('audio.resume'), setVolume: record('audio.setVolume'), isPlaying: record('audio.isPlaying', false) },
     path: { get: record('path.get', '/memory/test'), getPluginDir: record('path.getPluginDir', `/memory/plugins/${id}`) },
     dialog: { showOpenDialog: record('dialog.showOpenDialog', null), showSaveDialog: record('dialog.showSaveDialog', null), pickFile: record('dialog.pickFile', null), pickFolder: record('dialog.pickFolder', null) },

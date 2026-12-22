@@ -31,10 +31,11 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
 }
 ```
 
-前端按普通 app command 调用：
+前端按普通 app command 调用（命令由 Tauri 注入调用方当前 `WebviewWindow`，不接受 `label`）：
 
 ```ts
-invoke('set_window_active_mode', { label, active })
+invoke('set_window_active_mode', { active: true })
+invoke('prepare_window_activation')
 ```
 
 详见踩坑记录 [inline plugin 命令必须配置 capability 权限](#inline-plugin-命令必须配置-capability-权限)。
@@ -75,7 +76,7 @@ catrace-window.set_window_active_mode not allowed. Plugin not found
 
 ```ts
 // 前端不再带 plugin 前缀
-invoke('set_window_active_mode', { label, active })
+invoke('set_window_active_mode', { active: true })
 ```
 
 详情见 [bug 记录](../../bugs/2026-08-27-toast点击卡片无法抢焦点因inline-plugin命令未授权capability.md)。
@@ -94,8 +95,7 @@ fn cast_to_wry<R: Runtime>(window: &WebviewWindow<R>) -> &WebviewWindow<tauri::W
 
 ```rust
 pub fn is_reminder_window<R: Runtime>(window: &WebviewWindow<R>) -> bool {
-    let label = window.label();
-    label == TOAST_WINDOW_LABEL || label == POPUP_WINDOW_LABEL
+    is_reminder_window_label(window.label())
 }
 ```
 

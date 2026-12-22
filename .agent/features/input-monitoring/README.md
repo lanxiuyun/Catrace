@@ -23,6 +23,7 @@
 - 融合规则：插件正向来源任一为 1 → 活跃；否则沿用 `screen ?? input || media`；`host.fullscreen` 始终强制休息。
 - 没有来源行 = 这一分钟没有采集到，不是“明确无活动”；idle 读取失败、媒体检测不可用或失败时不写对应来源。应用未启动或采集不可用留下的无记录分钟，提醒历史查询会按连续休息统计；当前休息计时仍只认真实记录，不把未运行期间补成休息。迟到来源只重算 `records` 历史，不重放久坐提醒。
 - 外部来源入口是 `plugin.activity.observe`，详见 [插件来源上报](../plugin-center/plugin-activity-observe-来源上报.md)。
+- 插件查询当前分钟用 `plugin.activity.getMinute`（>=15 秒并融合全部来源），查询本机此刻是否在使用用 `plugin.activity.getNow`；旧 `get` 是 `getMinute` 的兼容别名。详见 [活跃查询](../plugin-center/plugin-activity-getMinute-与-getNow.md)。
 
 > 采样实现下沉到 `src-tauri/src/signal.rs`。
 > `ActivityState.active_seconds` 是当前分钟活跃秒数；2 秒 idle 采样命中一次 +2 秒。

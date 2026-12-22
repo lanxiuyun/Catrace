@@ -1,4 +1,5 @@
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
@@ -31,6 +32,20 @@ pub struct PluginApiActivitySnapshot {
     count: u32,
     media_active: bool,
     fullscreen_active: bool,
+}
+
+fn build_activity_snapshot(
+    active: bool,
+    state: &ActivityState,
+    fullscreen_active: bool,
+) -> PluginApiActivitySnapshot {
+    PluginApiActivitySnapshot {
+        active,
+        active_seconds: state.active_seconds,
+        count: state.active_seconds,
+        media_active: state.media_active_snapshot,
+        fullscreen_active,
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -196,20 +211,38 @@ pub fn plugin_api_get_activity(
         .get_activity_sources(crate::activity::current_record_timestamp())
         .unwrap_or_default();
     let state = activity.lock().map_err(|e| e.to_string())?;
-    let active = crate::activity::resolve_active_with_sources(
-        state.active_seconds > 0,
+    let fullscreen_gate = crate::activity::fullscreen_gate_applies(state.fullscreen_seconds);
+    let active = crate::activity::resolve_minute_active(
+        state.active_seconds,
         state.media_active_snapshot,
         state.screen.active(),
         &sources,
+        fullscreen_gate,
+    );
+    Ok(build_activity_snapshot(active, &state, fullscreen_active))
+}
+
+#[tauri::command]
+pub fn plugin_api_get_activity_now(
+    window: tauri::WebviewWindow,
+    plugins: State<'_, PluginManager>,
+    activity: State<'_, Arc<Mutex<ActivityState>>>,
+    plugin_id: String,
+) -> Result<PluginApiActivitySnapshot, String> {
+    require_plugin_api(&window, &plugins, &plugin_id)?;
+    let fullscreen_active = crate::window_manager::is_fullscreen_reminder_open(window.app_handle());
+    let state = activity.lock().map_err(|e| e.to_string())?;
+    let input_active = crate::activity::input_is_active_now(
+        state.last_active_sample_at,
+        Instant::now(),
+    );
+    let active = crate::activity::resolve_now_active(
+        input_active,
+        state.media_active_snapshot,
+        state.screen.active(),
         fullscreen_active,
     );
-    Ok(PluginApiActivitySnapshot {
-        active,
-        active_seconds: state.active_seconds,
-        count: state.active_seconds,
-        media_active: state.media_active_snapshot,
-        fullscreen_active,
-    })
+    Ok(build_activity_snapshot(active, &state, fullscreen_active))
 }
 
 /// Last end-ts of a continuous idle streak ≥ rest plugin `break_minutes` (today).

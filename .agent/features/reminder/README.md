@@ -4,7 +4,7 @@
 
 ## 涉及文件
 
-- `src-tauri/src/db.rs` — block 切分算法 `compute_time_blocks` + 提醒判定 `should_notify`
+- `src-tauri/src/db.rs` — block 切分算法 `compute_completed_blocks` + 提醒判定 `check_should_notify`
 - `src-tauri/src/rest_plugin.rs` — 内置久坐插件：`ReminderState`、结算入口、toast 通知与 timer 事件
 - `src-tauri/src/lib.rs` — 分钟循环回调 `rest_plugin::on_minute_settled`；mode API 钳制
 - `src/utils/timeBlocks.ts` — 前端 block 切分（概览视图使用）
@@ -16,7 +16,7 @@
 - 窗口内无足够连续休息 → 活跃 block
 - 切分仅考虑已发生分钟（索引 ≤ nowIdx），未来 null 不当作连续休息
 
-**提醒判定**（`should_notify`）：
+**提醒判定**（`check_should_notify`）：
 - 前一已完成 block 为活跃 → 提醒
 - 前一已完成 block 为休息，当前进行中 block ≥ `window_minutes` → 提醒
 - 其余不提醒
@@ -74,4 +74,4 @@ macOS 上活跃判定读系统 idle，不再依赖辅助功能权限。见 [[inp
 
 ## 测试
 
-`db.rs` 14 个 block 切分与提醒逻辑测试 + `reminder.rs` 4 个状态机测试。详见 [test-strategy.md](../../reference/test-strategy.md)。
+`db.rs` 的 `tests` 模块覆盖 block 切分与提醒判定，`rest_plugin.rs` 的 `tests` 模块覆盖提醒状态机；详见 [test-strategy.md](../../reference/test-strategy.md)。

@@ -358,14 +358,14 @@ export async function hideWindow(label: string): Promise<void> {
   return invoke('plugin:catrace-window|hide_window', { label })
 }
 
-/** 动态切换窗口激活模式；active=true 恢复可聚焦 */
-export async function setWindowActiveMode(label: string, active: boolean): Promise<void> {
-  return invoke('set_window_active_mode', { label, active })
+/** 动态切换当前 WebView 窗口激活模式；active=true 恢复可聚焦 */
+export async function setWindowActiveMode(active: boolean): Promise<void> {
+  return invoke('set_window_active_mode', { active })
 }
 
-/** 预激活：仅移除 NOACTIVATE 样式让下次点击能原生激活，不抢当前前台焦点 */
-export async function prepareWindowActivation(label: string): Promise<void> {
-  return invoke('prepare_window_activation', { label })
+/** 预激活当前 WebView 窗口：仅移除 NOACTIVATE 样式让下次点击能原生激活，不抢当前前台焦点 */
+export async function prepareWindowActivation(): Promise<void> {
+  return invoke('prepare_window_activation')
 }
 
 // ---------- Event Bus ----------

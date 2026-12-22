@@ -18,7 +18,7 @@ window_manager 是 Tauri 插件形式的窗口管理模块，核心能力：**�
 
 `WS_EX_NOACTIVATE` 的窗口不接受键盘焦点。需要临时恢复可聚焦能力时：
 
-1. 用户点击 Popup「自定义」或 Toast 卡片正文 → 前端调用 `setWindowActiveMode(label, true)`
+1. 用户点击 Popup「自定义」或 Toast 卡片正文 → 前端调用 `setWindowActiveMode(true)`
 2. 后端去掉 `WS_EX_NOACTIVATE`、`SetForegroundWindow`、`set_focus`
 3. 输入框 / Toast WebView 获得焦点
 4. 关闭窗口后，下次弹出重新应用 `WS_EX_NOACTIVATE`
@@ -37,13 +37,14 @@ macOS/Linux 不实现无焦点逻辑，回退到 `shared_show_window`。详见 [
 
 ## 前端 API
 
-封装在 `src/api/tauri.ts`。`setWindowActiveMode` 现在是 app command，不再带插件前缀：
+封装在 `src/api/tauri.ts`。`setWindowActiveMode` / `prepareWindowActivation` 都是 app command，不再带插件前缀：
 
 ```ts
 invoke('set_window_active_mode', { active: true })
+invoke('prepare_window_activation')
 ```
 
-命令操作调用方当前窗口，Rust 由 Tauri 注入 WebviewWindow，不依赖前端传入 label。
+两者只操作调用方当前 WebView 窗口，Rust 由 Tauri 注入 `WebviewWindow`，不接受前端传入 `label`。
 
 ## 怎么给新窗口加上无焦点
 

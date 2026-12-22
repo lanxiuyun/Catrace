@@ -10,7 +10,7 @@
 
 ### 开始之前
 
-Catrace 是一款基于 **Tauri 2 + Vue 3 + Rust** 的跨平台桌面应用，目标平台为 **Windows / macOS / Linux**。参与贡献前，建议先阅读：
+Catrace 是一款基于 **Tauri 2 + React 19 + Rust** 的跨平台桌面应用，目标平台为 **Windows / macOS / Linux**。参与贡献前，建议先阅读：
 
 - [README.md](./README.md) — 产品功能与隐私说明
 - [AGENTS.md](./AGENTS.md) — 架构、核心算法与开发约定（面向维护者/AI 助手，内容详尽）
@@ -100,7 +100,7 @@ pnpm tauri build
 ### 代码规范
 
 - **文档与注释**：项目文档使用中文；代码注释与现有风格保持一致。
-- **前端**：Vue 3 Composition API + `<script setup>` + TypeScript；UI 配色统一维护在 `src/theme.ts`。
+- **前端**：React 19 + HeroUI v3 + Tailwind 4 + TypeScript；共享状态使用 zustand；UI 配色统一维护在 `src/styles/theme.css`。
 - **Rust**：业务逻辑主要在 `src-tauri/src/lib.rs`、`db.rs`、`rest_plugin.rs`、`media_audio.rs`；Windows 媒体音频检测已集中到 `media_audio.rs`。喝水/护眼走外部 `timer` 插件，不在宿主。扩展时优先复用现有模块，避免重复实现。
 - **跨平台（强约束）**：
   - 新增系统 API、原生依赖、文件路径、通知、托盘等功能时，**必须先评估** Windows / macOS / Linux 兼容性。
@@ -111,8 +111,8 @@ pnpm tauri build
 
 | 层级 | 说明 |
 |------|------|
-| Rust | `cd src-tauri && cargo test` — 覆盖 block 切分、提醒判定、状态机等（见 [AGENTS.md](./AGENTS.md#测试策略)） |
-| 前端 | 暂无自动化测试；UI 改动请用 `pnpm tauri dev` 手动验证 |
+| Rust | `cargo test --manifest-path src-tauri/Cargo.toml --lib` — 覆盖 block 切分、提醒判定、状态机等（见 [AGENTS.md](./AGENTS.md#测试策略)） |
+| 前端 | `pnpm test` — 覆盖 React 状态、Toast 逻辑、插件加载和源码契约；UI 改动按 [test-strategy.md](./.agent/reference/test-strategy.md) 验证 |
 | 跨平台 | 若改动 Rust 后端或系统交互，请在你能访问的平台上实测 |
 
 ### 分支与发布
@@ -134,7 +134,7 @@ pnpm tauri build
 
 ### Before You Start
 
-Catrace is a cross-platform desktop app built with **Tauri 2 + Vue 3 + Rust**, targeting **Windows, macOS, and Linux**. Recommended reading:
+Catrace is a cross-platform desktop app built with **Tauri 2 + React 19 + Rust**, targeting **Windows, macOS, and Linux**. Recommended reading:
 
 - [README_EN.md](./README_EN.md) — Features and privacy
 - [AGENTS.md](./AGENTS.md) — Architecture and conventions (detailed, mainly for maintainers)
@@ -162,7 +162,7 @@ cd src-tauri && cargo test
 ### Contributing
 
 - **Issues**: Search [existing issues](https://github.com/lanxiuyun/Catrace/issues) first. Include OS, app version, steps to reproduce, and expected vs actual behavior.
-- **Pull requests**: Branch from `main`, keep changes focused, run `cargo test` for Rust logic changes, update both `zh-CN` and `en-US` locales for user-facing strings.
+- **Pull requests**: Branch from `main`, keep changes focused, run `pnpm test` and `cargo test` for code changes, update both `zh-CN` and `en-US` locales for user-facing strings.
 - **Cross-platform**: Isolate platform-specific code with `#[cfg(target_os = ...)]` and provide fallbacks on other platforms.
 - **Version bumps**: Only when requested; run `pnpm version:set <x.y.z>` (syncs `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and `src-tauri/Cargo.lock`). See [.agent/reference/version-management.md](./.agent/reference/version-management.md).
 - **Knowledge base (`.agent/`)**: After a meaningful change, add or update the right note — `features/<name>/README.md` for user-facing behavior (include why-this-way / which bug it avoids in that same feature), `architecture/<topic>/` for shared design, `bugs/YYYY-MM-DD-*.md` for non-trivial fixes, `devlog/YYYY-MM-DD-*.md` for session summaries. Do not add `.agent/decisions/`. Register new files in [`.agent/manifest.yaml`](./.agent/manifest.yaml). Trivial tweaks don't need a note; stale docs are worse than missing ones.

@@ -334,12 +334,13 @@ pub fn plugin_get_activity(
         .get_activity_sources(crate::activity::current_record_timestamp())
         .unwrap_or_default();
     let state = activity.lock().map_err(|e| e.to_string())?;
-    let active = crate::activity::resolve_active_with_sources(
-        state.active_seconds > 0,
+    let fullscreen_gate = crate::activity::fullscreen_gate_applies(state.fullscreen_seconds);
+    let active = crate::activity::resolve_minute_active(
+        state.active_seconds,
         state.media_active_snapshot,
         state.screen.active(),
         &sources,
-        fullscreen_active,
+        fullscreen_gate,
     );
     Ok(PluginActivitySnapshot {
         active,

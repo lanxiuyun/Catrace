@@ -12,7 +12,7 @@ export function createToastWindowActivation(rootRef: ElementRef) {
     if (activated) return
     activated = true
     const token = generation
-    try { await setWindowActiveMode(WINDOW_LABEL, true) }
+    try { await setWindowActiveMode(true) }
     catch { if (token === generation) activated = false }
   }
 
@@ -20,7 +20,7 @@ export function createToastWindowActivation(rootRef: ElementRef) {
     if (prepared) return
     prepared = true
     const token = generation
-    try { await prepareWindowActivation(WINDOW_LABEL) }
+    try { await prepareWindowActivation() }
     catch { if (token === generation) prepared = false }
   }
 
@@ -42,7 +42,7 @@ export function createToastWindowActivation(rootRef: ElementRef) {
       prepared = false
     },
     async deactivateWindow() {
-      try { await setWindowActiveMode(WINDOW_LABEL, false) }
+      try { await setWindowActiveMode(false) }
       catch { /* The native hide path also restores NOACTIVATE. */ }
     },
   }
