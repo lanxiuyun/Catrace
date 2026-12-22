@@ -1220,7 +1220,7 @@ pub fn run() {
                         &locale,
                         &db_clone,
                         &store_for_settle,
-                        fullscreen_gate,
+                        is_fullscreen_now,
                         &event_bus_for_settle,
                     );
 
