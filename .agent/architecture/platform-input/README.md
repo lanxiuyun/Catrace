@@ -1,48 +1,40 @@
 # 平台输入层
 
-跨平台键鼠监听的模块组织与条件编译策略。
+跨平台系统 idle 的模块组织。
 
 ## 模块层级
 
-```
+```text
 lib.rs (run 入口)
-├── accessibility 门闩
-│   ├── 已授权 → signal::start_input_sampling
-│   └── macOS 未授权 → signal::start_input_sampling_fallback
-│                     （空闲秒数 + 光标；授权后停兜底再切完整采样）
-└── signal::start_input_sampling
-    ├── 键盘线程: get_keys() 边沿 @ 50ms（非 DeviceEvents）
-    ├── 鼠标线程: get_mouse() 位移 @ ~1Hz + legacy 2s 门闩
-    ├── 前台采样 → 分钟桶
-    └── lib 内另有: media_audio / 每分钟 settle
+└── signal::start_activity_sampling
+    ├── Windows GetLastInputInfo / macOS CGEventSourceSecondsSinceLastEventType
+    │   └── 2s 采样 → ActivityState.active_seconds += 2
+    ├── Linux X11: XScreenSaverQueryInfo
+    ├── Linux GNOME Wayland: org.gnome.Mutter.IdleMonitor.GetIdletime
+    └── 前台采样 → Signal 分钟桶
 ```
 
 ## 数据流
 
-```
-键盘边沿 → ActivityState.count（2s 去重）+ Signal key_count
-鼠标位移 → ActivityState.count（2s 门闩）+ Signal mouse_*
-音频线程 → state.audio_state
+```text
+系统 idle → ActivityState.active_seconds（2s 命中 +2 秒，分钟 >=15 秒活跃）
+前台采样 → Signal dominant process
           ↓
-每分钟结算 tick → count + audio → 活跃/休息 → SQLite / 提醒
+每分钟 settle → active_seconds + 媒体/屏幕/插件来源 → SQLite / 提醒
 ```
 
 ## 关键约定
 
-- 键盘/鼠标 **legacy 计数**在 `ActivityState` 的 `Mutex` 内，结算时读并清相关窗口语义
-- **禁止**对常驻路径使用 `DeviceEvents`（Windows 100µs busy-poll）
-- 鼠标用工位轮询；`device_query` 不提供鼠标移动事件
-- 采样线程在 signal 模块 `thread::spawn`，生命周期跟随进程
-- macOS accessibility 门闩仍在 `lib.rs` 启动路径；未授权时走免权限兜底，禁止空转等用户找设置
-- 兜底与完整采样互斥，授权切换时先停兜底再开完整采样，避免 count 加倍
+- 活跃判定不再常驻轮询键鼠；Windows/macOS/Linux 只读系统 idle。
+- `ActivityState.active_seconds` 是分钟累计活跃秒数，结算时读取并清零。
+- 2 秒采样命中一次记 2 秒，因此阈值 `>=15` 实际需要 8 次命中（16 秒）。
+- 无 X11/GNOME idle 的 Linux 桌面暂不产生活跃数据，也不再写伪造的休息分钟。
+- **禁止**对常驻路径使用 `DeviceEvents`（Windows 100µs busy-poll）。
+- 采样线程在 signal 模块 `thread::spawn`，生命周期跟随进程。
 
 ## 新增系统输入源时的修改点
 
-1. `signal.rs` — 采样与分钟桶（优先）
-2. `lib.rs` — 若仍影响 settle / `ActivityState`
-3. `media_audio.rs` — 音频类检测
-4. 更新 [[input-monitoring]] 与相关 bug/决策
-
-## 相关
-
-- [[input-monitoring]] · [macos-无辅助功能权限时用系统空闲秒数兜底忙闲.md](../../features/input-monitoring/macos-无辅助功能权限时用系统空闲秒数兜底忙闲.md) · [2026-07-20-idle-cpu-过高-device-events-百分之一百微秒轮询.md](../../bugs/2026-07-20-idle-cpu-过高-device-events-百分之一百微秒轮询.md)
+1. 在 `activity.rs` 增加来源常量与融合规则。
+2. 在 `signal.rs` 写采样线程，只产出 `ActivityState` 或来源事实。
+3. 在 `lib.rs` settle 写 `activity_sources`，再融合成 `records.is_active`。
+4. 平台代码必须 `#[cfg]` 隔离；不可用时明确关闭采样，不用键鼠猜测。

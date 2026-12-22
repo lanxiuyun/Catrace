@@ -13,7 +13,8 @@ Sidecar 向 stdout 写请求，宿主经 stdin 返回 `response`。每个请求�
 
 | op | 请求字段 | 宿主结果 / 约束 |
 |----|----------|----------------|
-| `activity.get` | — | `{ active, at }`，`at` 为毫秒时间戳；全屏提醒开启时不活跃，否则键鼠计数或媒体活跃即活跃 |
+| `activity.get` | — | `{ active, at }`，`at` 为毫秒时间戳；全屏提醒开启时不活跃，否则任一插件来源活跃或本地判定活跃即活跃 |
+| `activity.observe` | `source`, `active`, 可选 `at` | 上报当前分钟来源；`at` 为 unix 秒，缺省当前时间；只接受最近 3 分钟 |
 | `clipboard.write_text` | `text` | 写系统剪贴板，成功 `result: true` |
 | `shell.open_url` | `url` | 仅 http/https，成功 `result: true` |
 | `config.get` | — | 已保存的配置对象，无配置时 `null` |

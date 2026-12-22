@@ -5,18 +5,16 @@ import { PageScroll } from '../components/PageScroll'
 import { RadixPage } from '../components/RadixPage'
 import { getSettingsStore } from '../lib/settingsStore'
 import { MediaSettingsCard } from './settings/MediaSettingsCard'
-import { SignalSettingsCard } from './settings/SignalSettingsCard'
 import { SysNotifySettingsCard } from './settings/SysNotifySettingsCard'
 import { LinksSettingsCard } from './settings/LinksSettingsCard'
 import { SystemSettingsCard } from './settings/SystemSettingsCard'
 import './settings.css'
 
-const CORE_KEYS = ['media', 'signal', 'system', 'sysNotify', 'links'] as const
+const CORE_KEYS = ['media', 'system', 'sysNotify', 'links'] as const
 type CoreKey = (typeof CORE_KEYS)[number]
 
 const CARD_BY_KEY: Record<CoreKey, () => ReactElement> = {
   media: () => <MediaSettingsCard />,
-  signal: () => <SignalSettingsCard />,
   system: () => <SystemSettingsCard />,
   sysNotify: () => <SysNotifySettingsCard />,
   links: () => <LinksSettingsCard />,
@@ -38,7 +36,7 @@ function normalizeOrder(saved: unknown): CoreKey[] {
   return order
 }
 
-/** 系统设置页（React 版网格 + Sortable 拖拽排序），5 张设置卡全部是 React 组件。 */
+/** 系统设置页（React 版网格 + Sortable 拖拽排序），4 张设置卡全部是 React 组件。 */
 export function Settings() {
   const t = useT()
   const [order, setOrder] = useState<CoreKey[]>([...CORE_KEYS])

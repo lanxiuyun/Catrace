@@ -152,6 +152,8 @@ pub struct PluginPublishInput {
 #[serde(rename_all = "camelCase")]
 pub struct PluginActivitySnapshot {
     active: bool,
+    active_seconds: u32,
+    /// Deprecated alias for `active_seconds`; kept for older plugins.
     count: u32,
     media_active: bool,
     fullscreen_active: bool,
@@ -324,19 +326,25 @@ pub fn plugin_get_activity(
     window: tauri::WebviewWindow,
     plugins: State<'_, PluginManager>,
     activity: State<'_, Arc<Mutex<ActivityState>>>,
+    db: State<'_, Db>,
 ) -> Result<PluginActivitySnapshot, String> {
     require_enabled_plugin(&window, &plugins)?;
-    let state = activity.lock().map_err(|e| e.to_string())?;
     let fullscreen_active = crate::window_manager::is_fullscreen_reminder_open(window.app_handle());
-    let active = crate::activity::resolve_active(
-        state.count > 0,
+    let sources = db
+        .get_activity_sources(crate::activity::current_record_timestamp())
+        .unwrap_or_default();
+    let state = activity.lock().map_err(|e| e.to_string())?;
+    let active = crate::activity::resolve_active_with_sources(
+        state.active_seconds > 0,
         state.media_active_snapshot,
         state.screen.active(),
+        &sources,
         fullscreen_active,
     );
     Ok(PluginActivitySnapshot {
         active,
-        count: state.count,
+        active_seconds: state.active_seconds,
+        count: state.active_seconds,
         media_active: state.media_active_snapshot,
         fullscreen_active,
     })

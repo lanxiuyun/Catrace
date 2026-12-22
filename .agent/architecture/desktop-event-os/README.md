@@ -45,7 +45,7 @@ src/
 6. **后台身份不可自报**：WebView 从 `plugin-bg-<id>` label 推导；sidecar 从 manager running map 推导。
 7. **后台逻辑优先 sidecar**：只有需要 DOM / 页面能力时使用 `background`，避免每插件创建隐藏 WebView。
 8. **插件窗口同步不得阻塞主循环**：setup / 主线程回调不直接执行整段建窗同步，使用 `PluginWindowManager::schedule_sync()`。
-9. **Signal 隐私**：键序列默认关闭，休息判定使用 `count`，见[采集与隐私](signal-collection-schema-and-privacy.md)。
+9. **Signal 隐私**：不记录按键序列或鼠标坐标；休息判定使用系统 idle 累计的 `active_seconds`，见[采集与隐私](signal-collection-schema-and-privacy.md)。
 
 ## 按任务查阅
 

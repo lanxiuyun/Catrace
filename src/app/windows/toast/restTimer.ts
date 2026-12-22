@@ -61,11 +61,14 @@ export function createRestTimerCard({ items, nextId, t, scheduleWindowResize, re
       const snapshot = await getActivitySnapshot()
       if (disposed || token !== generation) return
       // Fullscreen reminder time is rest even when keyboard/media activity is present.
-      if (snapshot.fullscreen_active) { baseline = snapshot.count; return }
-      // Backend resets count at the minute boundary; only an increase means activity.
-      const keyMouseActive = snapshot.count > baseline
-      baseline = snapshot.count
-      if (snapshot.screen_active ?? (keyMouseActive || snapshot.media_active)) {
+      if (snapshot.fullscreen_active) { baseline = snapshot.active_seconds; return }
+      // Backend resets active_seconds at the minute boundary; only an increase means activity.
+      const newActivity = snapshot.active_seconds > baseline
+      baseline = snapshot.active_seconds
+      if (
+        snapshot.external_active
+        || (snapshot.screen_active ?? (newActivity || snapshot.media_active))
+      ) {
         stopRestPoll()
         scheduleRemoveRestTimer()
       }
@@ -79,7 +82,7 @@ export function createRestTimerCard({ items, nextId, t, scheduleWindowResize, re
     try {
       const snapshot = await getActivitySnapshot()
       if (disposed || token !== generation) return
-      baseline = snapshot.count
+      baseline = snapshot.active_seconds
     } catch {
       if (disposed || token !== generation) return
       baseline = 0

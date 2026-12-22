@@ -1,6 +1,6 @@
 # Block 切分与提醒
 
-根据键鼠活跃记录，按滑动窗口切分活跃/休息 block，满足条件时弹出提醒。
+根据分钟活跃记录，按滑动窗口切分活跃/休息 block，满足条件时弹出提醒。活跃本身由系统 idle（Windows/macOS/Linux X11/GNOME Wayland）产生。
 
 ## 涉及文件
 
@@ -23,7 +23,7 @@
 
 **休息即静音**：当前分钟在休息时，不分发通知且清除 snooze。
 
-macOS 上 `count` 来自键鼠采样。无辅助功能权限时走免权限兜底，否则会整天休息。见 [[input-monitoring]]。
+macOS 上活跃判定读系统 idle，不再依赖辅助功能权限。见 [[input-monitoring]]。
 
 **自动间隔提醒**：通知触发后自动设置 `snooze_interval_minutes`（默认 3min）间隔；用户手动 5/10 分钟覆盖自动值。
 

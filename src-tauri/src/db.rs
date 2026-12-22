@@ -9,12 +9,6 @@ pub struct SignalMinuteRecord {
     pub dominant_process_name: String,
     pub foreground_sample_count: i64,
     pub foreground_counts_json: Option<String>,
-    pub key_count: i64,
-    pub key_sequence_json: Option<String>,
-    pub key_sequence_enabled: bool,
-    pub mouse_distance_px: f64,
-    pub mouse_sample_count: i64,
-    pub mouse_seconds_json: Option<String>,
     pub collector_version: i32,
 }
 
@@ -26,6 +20,17 @@ fn start_of_day_ts() -> i64 {
         .and_local_timezone(chrono::Local)
         .unwrap()
         .timestamp()
+}
+
+fn clear_legacy_key_sequences(conn: &Connection) -> Result<()> {
+    // 旧版 opt-in 采集的按键序列属于高敏感数据；功能已移除，启动时清空残留内容。
+    conn.execute(
+        "UPDATE signal_minutes
+         SET key_sequence_json = NULL, key_sequence_enabled = 0
+         WHERE key_sequence_json IS NOT NULL OR key_sequence_enabled != 0",
+        [],
+    )?;
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -59,6 +64,16 @@ impl Db {
             )",
             [],
         )?;
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS activity_sources (
+                timestamp INTEGER NOT NULL,
+                source TEXT NOT NULL,
+                active INTEGER NOT NULL,
+                observed_at INTEGER NOT NULL,
+                PRIMARY KEY (timestamp, source)
+            )",
+            [],
+        )?;
         // 兼容旧表，加列（已存在则忽略错误）
         conn.execute("ALTER TABLE records ADD COLUMN process_name TEXT", [])
             .ok();
@@ -85,6 +100,7 @@ impl Db {
         ] {
             let _ = conn.execute(sql, []);
         }
+        clear_legacy_key_sequences(&conn)?;
 
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -96,31 +112,18 @@ impl Db {
         conn.execute(
             "INSERT INTO signal_minutes (
                 timestamp, dominant_process_name, foreground_sample_count, foreground_counts_json,
-                key_count, key_sequence_json, key_sequence_enabled,
-                mouse_distance_px, mouse_sample_count, mouse_seconds_json, collector_version
-            ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+                collector_version
+            ) VALUES (?1,?2,?3,?4,?5)
             ON CONFLICT(timestamp) DO UPDATE SET
                 dominant_process_name=excluded.dominant_process_name,
                 foreground_sample_count=excluded.foreground_sample_count,
                 foreground_counts_json=excluded.foreground_counts_json,
-                key_count=excluded.key_count,
-                key_sequence_json=excluded.key_sequence_json,
-                key_sequence_enabled=excluded.key_sequence_enabled,
-                mouse_distance_px=excluded.mouse_distance_px,
-                mouse_sample_count=excluded.mouse_sample_count,
-                mouse_seconds_json=excluded.mouse_seconds_json,
                 collector_version=excluded.collector_version",
             rusqlite::params![
                 rec.timestamp,
                 rec.dominant_process_name,
                 rec.foreground_sample_count,
                 rec.foreground_counts_json,
-                rec.key_count,
-                rec.key_sequence_json,
-                if rec.key_sequence_enabled { 1 } else { 0 },
-                rec.mouse_distance_px,
-                rec.mouse_sample_count,
-                rec.mouse_seconds_json,
                 rec.collector_version,
             ],
         )?;
@@ -131,8 +134,7 @@ impl Db {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT timestamp, dominant_process_name, foreground_sample_count, foreground_counts_json,
-                    key_count, key_sequence_json, key_sequence_enabled,
-                    mouse_distance_px, mouse_sample_count, mouse_seconds_json, collector_version
+                    collector_version
              FROM signal_minutes
              ORDER BY timestamp DESC
              LIMIT ?1",
@@ -143,45 +145,112 @@ impl Db {
                 dominant_process_name: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
                 foreground_sample_count: row.get(2)?,
                 foreground_counts_json: row.get(3)?,
-                key_count: row.get(4)?,
-                key_sequence_json: row.get(5)?,
-                key_sequence_enabled: row.get::<_, i64>(6)? != 0,
-                mouse_distance_px: row.get(7)?,
-                mouse_sample_count: row.get(8)?,
-                mouse_seconds_json: row.get(9)?,
-                collector_version: row.get(10)?,
+                collector_version: row.get(4)?,
             })
         })?;
         rows.collect()
     }
 
-    /// Clear key_sequence_json older than retention_hours; keep key_count.
-    pub fn purge_key_sequences_older_than(&self, retention_hours: u64) -> Result<u64> {
-        let cutoff = chrono::Local::now().timestamp() - (retention_hours as i64) * 3600;
-        let conn = self.conn.lock().unwrap();
-        let n = conn.execute(
-            "UPDATE signal_minutes SET key_sequence_json = NULL
-             WHERE key_sequence_json IS NOT NULL AND timestamp < ?1",
-            [cutoff],
-        )?;
-        Ok(n as u64)
-    }
-
-    pub fn purge_all_key_sequences(&self) -> Result<u64> {
-        let conn = self.conn.lock().unwrap();
-        let n = conn.execute(
-            "UPDATE signal_minutes SET key_sequence_json = NULL WHERE key_sequence_json IS NOT NULL",
-            [],
-        )?;
-        Ok(n as u64)
-    }
-
+    #[cfg(test)]
     pub fn insert_record(&self, timestamp: i64, is_active: bool, process_name: &str) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "INSERT OR REPLACE INTO records (timestamp, is_active, process_name) VALUES (?1, ?2, ?3)",
             rusqlite::params![timestamp, if is_active { 1 } else { 0 }, process_name],
         )?;
+        Ok(())
+    }
+
+    /// Read the minute's sources and write the fused record in one critical
+    /// section, so a concurrent plugin report cannot be lost between the two.
+    pub fn settle_record_from_sources(
+        &self,
+        timestamp: i64,
+        process_name: &str,
+    ) -> Result<Option<bool>> {
+        let conn = self.conn.lock().unwrap();
+        let sources = Self::activity_sources_for(&conn, timestamp)?;
+        if sources.is_empty() {
+            return Ok(None);
+        }
+        let active = crate::activity::resolve_from_sources(&sources);
+        conn.execute(
+            "INSERT OR REPLACE INTO records (timestamp, is_active, process_name) VALUES (?1, ?2, ?3)",
+            rusqlite::params![timestamp, if active { 1 } else { 0 }, process_name],
+        )?;
+        Ok(Some(active))
+    }
+
+    /// Upsert one source observation for a minute. Activity is monotonic inside
+    /// the minute: once any sample says active, later false samples cannot undo it.
+    pub fn upsert_activity_source(
+        &self,
+        timestamp: i64,
+        source: &str,
+        active: bool,
+        observed_at: i64,
+    ) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO activity_sources (timestamp, source, active, observed_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(timestamp, source) DO UPDATE SET
+                 active = CASE
+                     WHEN activity_sources.active = 1 OR excluded.active = 1 THEN 1
+                     ELSE 0
+                 END,
+                 observed_at = excluded.observed_at",
+            rusqlite::params![timestamp, source, if active { 1 } else { 0 }, observed_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_activity_sources(
+        &self,
+        timestamp: i64,
+    ) -> Result<Vec<crate::activity::ActivitySource>> {
+        let conn = self.conn.lock().unwrap();
+        Self::activity_sources_for(&conn, timestamp)
+    }
+
+    fn activity_sources_for(
+        conn: &Connection,
+        timestamp: i64,
+    ) -> Result<Vec<crate::activity::ActivitySource>> {
+        let mut stmt = conn.prepare(
+            "SELECT source, active FROM activity_sources
+             WHERE timestamp = ?1 ORDER BY source",
+        )?;
+        let rows = stmt.query_map([timestamp], |row| {
+            Ok(crate::activity::ActivitySource {
+                source: row.get(0)?,
+                active: row.get::<_, i32>(1)? != 0,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// Recompute a settled minute after a late source observation. This only
+    /// repairs history; callers must not re-run reminder decisions.
+    pub fn recompute_record_active(&self, timestamp: i64, create_if_missing: bool) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let sources = Self::activity_sources_for(&conn, timestamp)?;
+        if sources.is_empty() {
+            return Ok(());
+        }
+        let active = crate::activity::resolve_from_sources(&sources);
+        if create_if_missing {
+            conn.execute(
+                "INSERT INTO records (timestamp, is_active, process_name) VALUES (?1, ?2, 'unknown')
+                 ON CONFLICT(timestamp) DO UPDATE SET is_active = excluded.is_active",
+                rusqlite::params![timestamp, if active { 1 } else { 0 }],
+            )?;
+        } else {
+            conn.execute(
+                "UPDATE records SET is_active = ?1 WHERE timestamp = ?2",
+                rusqlite::params![if active { 1 } else { 0 }, timestamp],
+            )?;
+        }
         Ok(())
     }
 
@@ -588,6 +657,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn legacy_key_sequences_are_cleared_on_startup() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute(
+            "CREATE TABLE signal_minutes (
+                timestamp INTEGER PRIMARY KEY,
+                key_sequence_json TEXT,
+                key_sequence_enabled INTEGER NOT NULL DEFAULT 0
+            )",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO signal_minutes (timestamp, key_sequence_json, key_sequence_enabled)
+             VALUES (1, '[\"KeyA\",\"Enter\"]', 1)",
+            [],
+        )
+        .unwrap();
+
+        clear_legacy_key_sequences(&conn).unwrap();
+
+        let (sequence, enabled): (Option<String>, i64) = conn
+            .query_row(
+                "SELECT key_sequence_json, key_sequence_enabled FROM signal_minutes WHERE timestamp = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(sequence, None);
+        assert_eq!(enabled, 0);
+    }
+
+    #[test]
     fn plugin_storage_is_isolated_by_plugin_and_key() {
         let db = Db::new(Path::new(":memory:")).unwrap();
         db.set_plugin_storage("alpha", "state", "{\"value\":1}")
@@ -609,6 +710,72 @@ mod tests {
         assert_eq!(
             db.get_plugin_storage("beta", "state").unwrap().as_deref(),
             Some("{\"value\":2}")
+        );
+    }
+
+    #[test]
+    fn activity_sources_fuse_into_the_recorded_minute() {
+        let db = Db::new(Path::new(":memory:")).unwrap();
+        let ts = start_of_day_ts();
+        db.insert_record(ts, false, "test.exe").unwrap();
+        db.upsert_activity_source(ts, crate::activity::SOURCE_INPUT, false, ts)
+            .unwrap();
+        db.upsert_activity_source(ts, crate::activity::SOURCE_SCREEN, false, ts)
+            .unwrap();
+        db.upsert_activity_source(ts, "plugin.phone", true, ts)
+            .unwrap();
+
+        db.recompute_record_active(ts, false).unwrap();
+        assert_eq!(db.get_records_since(ts).unwrap(), vec![(ts, true)]);
+    }
+
+    #[test]
+    fn late_source_creates_a_missing_record() {
+        let db = Db::new(Path::new(":memory:")).unwrap();
+        let ts = start_of_day_ts();
+
+        db.recompute_record_active(ts, false).unwrap();
+        assert!(db.get_records_since(ts).unwrap().is_empty());
+
+        db.upsert_activity_source(ts, "plugin.phone", true, ts)
+            .unwrap();
+        db.recompute_record_active(ts, true).unwrap();
+        assert_eq!(db.get_records_since(ts).unwrap(), vec![(ts, true)]);
+    }
+
+    #[test]
+    fn settle_record_fuses_sources_or_leaves_the_minute_unknown() {
+        let db = Db::new(Path::new(":memory:")).unwrap();
+        let ts = start_of_day_ts();
+
+        assert_eq!(db.settle_record_from_sources(ts, "test.exe").unwrap(), None);
+        assert!(db.get_records_since(ts).unwrap().is_empty());
+
+        db.upsert_activity_source(ts, crate::activity::SOURCE_INPUT, false, ts)
+            .unwrap();
+        db.upsert_activity_source(ts, "plugin.phone", true, ts)
+            .unwrap();
+        assert_eq!(
+            db.settle_record_from_sources(ts, "test.exe").unwrap(),
+            Some(true)
+        );
+        assert_eq!(db.get_records_since(ts).unwrap(), vec![(ts, true)]);
+    }
+
+    #[test]
+    fn activity_source_activity_is_monotonic_within_a_minute() {
+        let db = Db::new(Path::new(":memory:")).unwrap();
+        let ts = start_of_day_ts();
+        db.upsert_activity_source(ts, "plugin.phone", true, ts)
+            .unwrap();
+        db.upsert_activity_source(ts, "plugin.phone", false, ts)
+            .unwrap();
+        assert_eq!(
+            db.get_activity_sources(ts).unwrap(),
+            vec![crate::activity::ActivitySource {
+                source: "plugin.phone".into(),
+                active: true,
+            }]
         );
     }
 

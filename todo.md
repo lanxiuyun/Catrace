@@ -1,14 +1,14 @@
 codex 跳转APP对话 https://github.com/bohu8264/N-Agent-Bridge/releases/tag/v0.15.0-development
 sms活跃提醒有bug，我那一分钟前30秒活跃了，后30秒去厕所了，可能就错过了这个通知。所有活跃提醒都有这个bug
-api 调整为 webhook?先了解一下先
-发小红书
-用React来重构，让插件也支持使用 React，并且支持第三方包
-
-添加类似rubick的启动器功能？
-dsh 通知，dsh小窗模式
+api 调整为 webhook? 先了解一下先
+让插件也支持使用 React，并且支持第三方包
+添加类似 rubick 的启动器功能？
 整个框架重构，像 DSH 一样，把所有的页面设置、信息统计面板都做成插件化？
+发小红书
 
 ## 已完成
+用React来重构
+dsh 通知，dsh小窗模式
 测试 toast window 弹出是否会影响全屏游戏
 测试 toast window 弹出是否会影响输入法是否正在输入
 toast window 光标穿透，并且能交互卡片（已完成）

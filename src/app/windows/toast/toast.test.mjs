@@ -32,7 +32,7 @@ function harness(overrides = {}) {
     resolveEvent: async (...args) => { calls.resolves.push(args) },
     resolveEventAction: async (...args) => { calls.resolves.push(args) },
     setToastContentSize: async (...args) => { calls.sizes.push(args) },
-    getActivitySnapshot: async () => ({ count: 0, media_active: false, fullscreen_active: false }),
+    getActivitySnapshot: async () => ({ active_seconds: 0, media_active: false, external_active: false, fullscreen_active: false }),
     dismissRestTimer: async () => {},
     ...overrides,
   }
@@ -191,7 +191,7 @@ test('rest timer rising revisions route to upsert and forwarded notification ret
 
 test('rest timer polls baseline, ignores fullscreen, and delays activity removal by four seconds', async () => {
   const h = harness()
-  let snapshot = { count: 10, media_active: false, fullscreen_active: false }
+  let snapshot = { active_seconds: 10, media_active: false, fullscreen_active: false }
   h.api.getActivitySnapshot = async () => snapshot
   const rest = h.load('restTimer').createRestTimerCard({
     items: h.items, nextId: () => 1, t: (key) => key, scheduleWindowResize() {},
@@ -201,15 +201,15 @@ test('rest timer polls baseline, ignores fullscreen, and delays activity removal
   rest.updateRestTimer({ break_minutes: 5, rest_start_ts: 0, rest_streak: 1, remaining_minutes: 4, is_complete: false, eventId: 'rest' })
   await flush()
   assert.equal(h.intervals.size, 1)
-  snapshot = { count: 20, media_active: true, fullscreen_active: true }
+  snapshot = { active_seconds: 20, media_active: true, fullscreen_active: true }
   await [...h.intervals.values()][0].callback()
   await flush()
   assert.equal(h.timeouts.size, 0)
-  snapshot = { count: 0, media_active: false, fullscreen_active: false }
+  snapshot = { active_seconds: 0, media_active: false, fullscreen_active: false }
   await [...h.intervals.values()][0].callback()
   await flush()
   assert.equal(h.timeouts.size, 0)
-  snapshot = { count: 1, media_active: false, fullscreen_active: false }
+  snapshot = { active_seconds: 1, media_active: false, fullscreen_active: false }
   await [...h.intervals.values()][0].callback()
   await flush()
   assert.equal(h.intervals.size, 0)
@@ -228,7 +228,7 @@ test('screen mode controls rest timer dismissal and falls back when the screen i
     [null, false, true, true],
   ]) {
     const h = harness()
-    let snapshot = { count: 0, media_active: false, screen_active: screen, fullscreen_active: fullscreen }
+    let snapshot = { active_seconds: 0, media_active: false, screen_active: screen, fullscreen_active: fullscreen }
     h.api.getActivitySnapshot = async () => snapshot
     const rest = h.load('restTimer').createRestTimerCard({
       items: h.items, nextId: () => 1, t: (key) => key, scheduleWindowResize() {},
@@ -237,12 +237,30 @@ test('screen mode controls rest timer dismissal and falls back when the screen i
     })
     rest.updateRestTimer({ break_minutes: 5, rest_start_ts: 0, rest_streak: 1, remaining_minutes: 4, is_complete: false })
     await flush()
-    snapshot = { ...snapshot, count: screen === true ? 0 : 1, media_active: media }
+    snapshot = { ...snapshot, active_seconds: screen === true ? 0 : 1, media_active: media }
     await [...h.intervals.values()][0].callback()
     await flush()
     assert.equal(h.timeouts.size > 0, expectedRemoval, `screen=${screen}, fullscreen=${fullscreen}`)
     rest.dispose()
   }
+})
+
+test('external activity dismisses the rest timer even when local input is idle', async () => {
+  const h = harness()
+  let snapshot = { active_seconds: 0, media_active: false, screen_active: false, external_active: false, fullscreen_active: false }
+  h.api.getActivitySnapshot = async () => snapshot
+  const rest = h.load('restTimer').createRestTimerCard({
+    items: h.items, nextId: () => 1, t: (key) => key, scheduleWindowResize() {},
+    removeNotification: (...args) => h.calls.removals.push(args),
+    markEventResolved() {}, markEventSeen() {},
+  })
+  rest.updateRestTimer({ break_minutes: 5, rest_start_ts: 0, rest_streak: 1, remaining_minutes: 4, is_complete: false })
+  await flush()
+  snapshot = { ...snapshot, external_active: true }
+  await [...h.intervals.values()][0].callback()
+  await flush()
+  assert.equal(h.timeouts.size, 1)
+  rest.dispose()
 })
 
 test('unmount during rest snapshot initialization cannot resurrect a polling interval', async () => {
@@ -253,7 +271,7 @@ test('unmount during rest snapshot initialization cannot resurrect a polling int
   })
   rest.updateRestTimer({ break_minutes: 5, rest_start_ts: 0, rest_streak: 0, remaining_minutes: 5, is_complete: false })
   rest.dispose()
-  pending.resolve({ count: 0 })
+  pending.resolve({ active_seconds: 0 })
   await flush()
   assert.equal(h.intervals.size, 0)
   assert.equal(h.frames.size, 0)
