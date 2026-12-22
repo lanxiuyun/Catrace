@@ -11,6 +11,8 @@ use std::thread;
 use std::time::Duration;
 
 use active_win_pos_rs::get_active_window;
+#[cfg(target_os = "linux")]
+use x11rb::connection::Connection;
 
 use crate::db::{self, SignalMinuteRecord};
 use crate::ActivityState;
