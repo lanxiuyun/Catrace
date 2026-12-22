@@ -9,6 +9,7 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --test scripts/test-*.mjs src/app/windows/toast/*.test.mjs",
+    "verify": "node scripts/verify.mjs",
     "preview": "vite preview",
     "tauri": "tauri",
     "version:set": "node scripts/set-version.mjs"

@@ -211,12 +211,23 @@ architecture:
   app-shell:
     docs:
       - .agent/architecture/app-shell/README.md
+      - .agent/architecture/app-shell/主窗切页动画与布局路由约定.md
     related:
       - project-structure
       - dashboard
       - toast-window
       - plugin-center
       - input-monitoring
+  ai-engineering:
+    docs:
+      - .agent/architecture/ai-engineering/README.md
+      - .agent/architecture/ai-engineering/feature-map.md
+      - .agent/architecture/ai-engineering/constraint-ledger.md
+    related:
+      - project-structure
+      - desktop-event-os
+      - app-shell
+      - react-migration
   react-migration:
     docs:
       - .agent/architecture/react-migration/README.md
@@ -309,6 +320,7 @@ bugs:
   - .agent/bugs/2026-11-15-linux-webkitgtk-view-transition-段错误.md
   - .agent/bugs/2026-11-05-插件设置多行输入框缩成一百多像素因选错-radix-根类名.md
   - .agent/bugs/2026-11-03-详细热力图hover重渲染1440格导致鼠标事件卡死.md
+  - .agent/bugs/2026-10-15-开机首次toast被后出现的topmost窗盖住.md
   - .agent/bugs/2026-09-29-toast卡片堆超过work-area无法滚动-百分比max-height落到none.md
   - .agent/bugs/2026-09-29-轻量模式关掉最后一个窗口整个应用退出.md
   - .agent/bugs/2026-09-29-轻量模式重建主窗白屏未响应.md
@@ -336,6 +348,36 @@ bugs:
   - .agent/bugs/2026-07-10-toast-concurrent-crash.md
 
 skills:
+  bug-fix:
+    docs:
+      - .agent/skills/bug-fix/README.md
+    related:
+      - ai-engineering
+      - desktop-event-os
+      - toast-window
+      - plugin-center
+      - reminder
+
+  feature-development:
+    docs:
+      - .agent/skills/feature-development/README.md
+    related:
+      - ai-engineering
+      - project-structure
+      - app-shell
+      - plugin-center
+      - reminder
+
+  constraint-hardening:
+    docs:
+      - .agent/skills/constraint-hardening/README.md
+    related:
+      - ai-engineering
+      - desktop-event-os
+      - react-migration
+      - input-monitoring
+      - plugin-center
+
   cross-software-http-debugging-logging:
     docs:
       - .agent/skills/cross-software-http-debugging-logging/README.md

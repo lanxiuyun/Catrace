@@ -13,7 +13,7 @@
 | `sysNotify` | 系统通知转发：[SysNotifySettingsCard.tsx](../../../src/app/pages/settings/SysNotifySettingsCard.tsx) |
 | `links` | 项目链接、问题反馈、日志目录：[LinksSettingsCard.tsx](../../../src/app/pages/settings/LinksSettingsCard.tsx) |
 
-通用卡片与设置行是 [SettingsCard.tsx](../../../src/app/pages/settings/SettingsCard.tsx)、[SettingRow.tsx](../../../src/app/pages/settings/SettingRow.tsx)；布局在 [settings.css](../../../src/app/pages/settings.css)。
+通用卡片与设置行是 [PreferenceCard.tsx](../../../src/app/pages/settings/PreferenceCard.tsx)、[PreferenceRow.tsx](../../../src/app/pages/settings/PreferenceRow.tsx)；布局在 [settings.css](../../../src/app/pages/settings.css)。
 
 ## 排序与保存
 
