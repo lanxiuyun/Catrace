@@ -1,8 +1,8 @@
 codex 跳转APP对话 https://github.com/bohu8264/N-Agent-Bridge/releases/tag/v0.15.0-development
 sms活跃提醒有bug，我那一分钟前30秒活跃了，后30秒去厕所了，可能就错过了这个通知。所有活跃提醒都有这个bug
-api 调整为 webhook?先了解一下先
+api 调整为 webhook? 先了解一下先
 让插件也支持使用 React，并且支持第三方包
-添加类似rubick的启动器功能？
+添加类似 rubick 的启动器功能？
 整个框架重构，像 DSH 一样，把所有的页面设置、信息统计面板都做成插件化？
 发小红书
 
