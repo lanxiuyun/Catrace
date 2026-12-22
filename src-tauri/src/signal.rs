@@ -57,12 +57,6 @@ impl MinuteBucket {
             dominant_process_name: dominant,
             foreground_sample_count: self.foreground_sample_count as i64,
             foreground_counts_json,
-            key_count: 0,
-            key_sequence_json: None,
-            key_sequence_enabled: false,
-            mouse_distance_px: 0.0,
-            mouse_sample_count: 0,
-            mouse_seconds_json: None,
             collector_version: COLLECTOR_VERSION,
         }
     }

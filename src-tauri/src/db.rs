@@ -9,12 +9,6 @@ pub struct SignalMinuteRecord {
     pub dominant_process_name: String,
     pub foreground_sample_count: i64,
     pub foreground_counts_json: Option<String>,
-    pub key_count: i64,
-    pub key_sequence_json: Option<String>,
-    pub key_sequence_enabled: bool,
-    pub mouse_distance_px: f64,
-    pub mouse_sample_count: i64,
-    pub mouse_seconds_json: Option<String>,
     pub collector_version: i32,
 }
 
@@ -26,6 +20,17 @@ fn start_of_day_ts() -> i64 {
         .and_local_timezone(chrono::Local)
         .unwrap()
         .timestamp()
+}
+
+fn clear_legacy_key_sequences(conn: &Connection) -> Result<()> {
+    // 旧版 opt-in 采集的按键序列属于高敏感数据；功能已移除，启动时清空残留内容。
+    conn.execute(
+        "UPDATE signal_minutes
+         SET key_sequence_json = NULL, key_sequence_enabled = 0
+         WHERE key_sequence_json IS NOT NULL OR key_sequence_enabled != 0",
+        [],
+    )?;
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -95,6 +100,7 @@ impl Db {
         ] {
             let _ = conn.execute(sql, []);
         }
+        clear_legacy_key_sequences(&conn)?;
 
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -106,31 +112,18 @@ impl Db {
         conn.execute(
             "INSERT INTO signal_minutes (
                 timestamp, dominant_process_name, foreground_sample_count, foreground_counts_json,
-                key_count, key_sequence_json, key_sequence_enabled,
-                mouse_distance_px, mouse_sample_count, mouse_seconds_json, collector_version
-            ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+                collector_version
+            ) VALUES (?1,?2,?3,?4,?5)
             ON CONFLICT(timestamp) DO UPDATE SET
                 dominant_process_name=excluded.dominant_process_name,
                 foreground_sample_count=excluded.foreground_sample_count,
                 foreground_counts_json=excluded.foreground_counts_json,
-                key_count=excluded.key_count,
-                key_sequence_json=excluded.key_sequence_json,
-                key_sequence_enabled=excluded.key_sequence_enabled,
-                mouse_distance_px=excluded.mouse_distance_px,
-                mouse_sample_count=excluded.mouse_sample_count,
-                mouse_seconds_json=excluded.mouse_seconds_json,
                 collector_version=excluded.collector_version",
             rusqlite::params![
                 rec.timestamp,
                 rec.dominant_process_name,
                 rec.foreground_sample_count,
                 rec.foreground_counts_json,
-                rec.key_count,
-                rec.key_sequence_json,
-                if rec.key_sequence_enabled { 1 } else { 0 },
-                rec.mouse_distance_px,
-                rec.mouse_sample_count,
-                rec.mouse_seconds_json,
                 rec.collector_version,
             ],
         )?;
@@ -141,8 +134,7 @@ impl Db {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT timestamp, dominant_process_name, foreground_sample_count, foreground_counts_json,
-                    key_count, key_sequence_json, key_sequence_enabled,
-                    mouse_distance_px, mouse_sample_count, mouse_seconds_json, collector_version
+                    collector_version
              FROM signal_minutes
              ORDER BY timestamp DESC
              LIMIT ?1",
@@ -153,13 +145,7 @@ impl Db {
                 dominant_process_name: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
                 foreground_sample_count: row.get(2)?,
                 foreground_counts_json: row.get(3)?,
-                key_count: row.get(4)?,
-                key_sequence_json: row.get(5)?,
-                key_sequence_enabled: row.get::<_, i64>(6)? != 0,
-                mouse_distance_px: row.get(7)?,
-                mouse_sample_count: row.get(8)?,
-                mouse_seconds_json: row.get(9)?,
-                collector_version: row.get(10)?,
+                collector_version: row.get(4)?,
             })
         })?;
         rows.collect()
@@ -669,6 +655,38 @@ fn compute_completed_blocks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_key_sequences_are_cleared_on_startup() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute(
+            "CREATE TABLE signal_minutes (
+                timestamp INTEGER PRIMARY KEY,
+                key_sequence_json TEXT,
+                key_sequence_enabled INTEGER NOT NULL DEFAULT 0
+            )",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO signal_minutes (timestamp, key_sequence_json, key_sequence_enabled)
+             VALUES (1, '[\"KeyA\",\"Enter\"]', 1)",
+            [],
+        )
+        .unwrap();
+
+        clear_legacy_key_sequences(&conn).unwrap();
+
+        let (sequence, enabled): (Option<String>, i64) = conn
+            .query_row(
+                "SELECT key_sequence_json, key_sequence_enabled FROM signal_minutes WHERE timestamp = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(sequence, None);
+        assert_eq!(enabled, 0);
+    }
 
     #[test]
     fn plugin_storage_is_isolated_by_plugin_and_key() {
