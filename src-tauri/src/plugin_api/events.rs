@@ -37,7 +37,7 @@ pub struct PluginApiActivitySnapshot {
 #[serde(rename_all = "camelCase")]
 pub struct PluginActivityObservation {
     source: String,
-    at: i64,
+    at: Option<i64>,
     active: bool,
 }
 
@@ -81,11 +81,14 @@ pub fn plugin_api_activity_observe(
     observation: PluginActivityObservation,
 ) -> Result<(), String> {
     require_plugin_api(&window, &plugins, &plugin_id)?;
+    let at = observation
+        .at
+        .unwrap_or_else(|| chrono::Local::now().timestamp());
     record_plugin_activity_observation(
         db.inner(),
         &plugin_id,
         &observation.source,
-        observation.at,
+        at,
         observation.active,
     )
 }
