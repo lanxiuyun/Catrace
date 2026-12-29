@@ -1,6 +1,6 @@
 # Catrace Link（内置插件）
 
-宿主内置插件（id `mobile`，与久坐提醒同一层级）：和 Android 端 **Catrace Link**（独立仓库 `Catrace-Mobile`）配对后，手机的新通知弹成桌面卡片并可在电脑上直接回复；手机亮屏时间计入宿主活跃。
+宿主内置插件（id `mobile`，与久坐提醒同一层级）：和 Android 端 **Catrace Link**（独立仓库 `Catrace-Mobile`）配对后，手机的新通知弹成桌面卡片并可在电脑上直接回复；手机亮屏时间计入宿主活跃；多台电脑/手机/平板之间按 `deviceId` 双向同步逐分钟活跃记录并由手机中转，合并成「人的活跃记录」。
 
 > 不是外部插件（不走插件中心仓库安装），也不用 Node sidecar。入口在「功能插件」页，由插件中心开关启停，配置保存在 `plugin_config:mobile`。
 
@@ -25,8 +25,9 @@
   - 聊天小窗：命中 `chat_apps`（按应用名或包名）且非验证码的通知按 `device_id + package_name + title` 合并为同一线程，`dedupe_key=mobile:thread:<device>:<package>:<title>`、`notice_kind="chat"`；后台上报消息追加到 SQLite settings `mobile_chat_threads`（每线程上限 200 条、最多 50 个线程；按通知 id 去重），payload 带最近 20 条 `messages`、`thread_key`、`thread_count`、`has_more`；卡片渲染气泡与 5 分钟时间分隔，往上滚或点「加载更早消息」调 `get_mobile_thread_messages(threadKey, beforeId, limit)` 分页加载本机历史；最新消息可回复时保留回复输入框。
   - 屏蔽过滤：发布前按 `blocked_apps`（应用名/包名，忽略大小写）与 `blocked_titles`（标题包含关键词）丢弃通知；卡片底部提供「屏蔽此应用」「屏蔽这个标题」动作，调用 `block_mobile_app` / `block_mobile_title` 持久化并关闭当前卡片（测试卡不显示）。
   - 仅活跃时提醒：`only_push_when_active=true` 且宿主当前不活跃时，通知进入内存队列（不发布卡片）；后台 flusher 每 300ms 及设置保存时检查，电脑变为活跃（`ActivityState.active_seconds > 0` 或屏幕明确活跃）或关闭该选项后按序补推。
-- 活跃：手机 `presence` 的 `screenOn=true` 立即记一次来源观测；只要有设备亮屏且插件启用，后台 ticker 每 30 秒再报一次，跨分钟不漏；全部熄屏、插件停用或禁用即停（不把离线当休息）。来源写为 `plugin.mobile.phone`，复用 `activity.rs` 的 `plugin.*` 正向证据融合规则。
-- 设备快照（id/name/最近时间）存 SQLite settings `mobile_devices`；屏幕状态只在内存，宿主重启或插件重开后显示未知直到手机下一次 `presence`。设备以 `deviceId` 为唯一键，不按显示名合并同名设备；设置页可为过期的旧记录提供「移除」（`remove_mobile_device`）。
+- 活跃（实时）：手机 `presence` 的 `screenOn=true` 立即记一次来源观测；只要有设备亮屏且插件启用，后台 ticker 每 30 秒再报一次，跨分钟不漏；全部熄屏、插件停用或禁用即停（不把离线当休息）。来源写为 `plugin.mobile.phone`，复用 `activity.rs` 的 `plugin.*` 正向证据融合规则。
+- 活跃（跨设备同步）：每台设备都有稳定 `deviceId`（电脑首次启动生成 `desktop-<uuid>` 存 SQLite settings `device_id`，手机为 `android-<ANDROID_ID>`）。`records` 表主键为 `(timestamp, device_id)`，本机原始记录永久保留、对端记录按 `deviceId` 存同一张表；`merged_records` 视图按分钟 `MAX(is_active) GROUP BY timestamp` 活跃取或（有行=已知，`1`=活跃，`0`=休息，无行=未知）。宿主活跃/休息计数、时间段查询、热力图、休息提醒判断与 `get_app_stats` 以外的记录读取统一走合并视图；进程统计只看本机。同步走 `POST /v1/activity/sync`：手机发来最近 7 天各设备「已知/活跃」位图（每天 UTC 1440 位 = 180 字节 ×2，Base64），宿主导入非本机 `deviceId` 的行（同分钟同设备活跃单调取或），返回窗口内全部设备记录；手机/平板保留最近 7 天并对所有可达已配对电脑同步，宿主侧对端记录超出 7 天窗口自动清理（本机行保留）。旧库启动时自动迁移到 `(timestamp, device_id)` 结构。电脑端 UI 不区分数据来源，读到的就是合并后的「人的活跃记录」。
+- 设备快照（id/name/最近时间）存 SQLite settings `mobile_devices`；屏幕状态只在内存，宿主重启或插件重开后显示未知直到手机下一次 `presence`。设备以 `deviceId` 为唯一键，不按显示名合并同名设备；设置页可为过期的旧记录提供「移除」（`remove_mobile_device`）；同步请求也会刷新该设备的最近时间。
 
 ## 协议（与 Android 端 docs/protocol.md 一致）
 
@@ -35,13 +36,14 @@
 | 端点 | 说明 |
 |---|---|
 | `POST /v1/pair/request` | 手机发起配对请求（不需 Bearer）：`{deviceId, deviceName}` → `{ok, requestId, desktopName}` |
-| `GET /v1/pair/request/<id>` | 手机查询请求状态：`pending` / `approved(token, desktopName, port)` / `rejected`；过期 404 |
+| `GET /v1/pair/request/<id>` | 手机查询请求状态：`pending` / `approved(token, desktopName, deviceId, port)` / `rejected`；过期 404 |
 | `GET /v1/pair/invite?deviceId=` | 手机查询电脑发起的邀请：`{ok, invite: null \| {id, desktopName}}` |
-| `POST /v1/pair/invite/confirm` | 手机允许电脑发起：`{inviteId, deviceId, deviceName}` → `{ok, token, desktopName, port}`；过期 401 |
+| `POST /v1/pair/invite/confirm` | 手机允许电脑发起：`{inviteId, deviceId, deviceName}` → `{ok, token, desktopName, deviceId, port}`；过期 401 |
 | `POST /v1/pair/invite/reject` | 手机拒绝电脑发起：`{inviteId, deviceId}` → `{ok:true}` |
-| `GET /v1/ping` | 配对校验，返回 `{ok, service:"catrace-mobile-bridge", version:1, name}` |
+| `GET /v1/ping` | 配对校验，返回 `{ok, service:"catrace-mobile-bridge", version:1, name, deviceId}` |
 | `POST /v1/mobile/events` | `presence` / `notification` / `reply-result` 上报 |
 | `GET /v1/mobile/commands?deviceId=&wait=` | 长轮询命令（`wait` 0–25 秒），返回 `{commands:[{id, kind:"reply", channel, replyKey?, to?, text}]}` |
+| `POST /v1/activity/sync` | 活跃记录双向同步：请求 `{deviceId, deviceName, records:[{deviceId, days:{"YYYY-MM-DD":{known,active}}}]}`（最近 7 天位图）→ `{ok, deviceId, records:[...]}`（窗口内全部设备记录）；导入非本机设备行，返回前清理 7 天外对端行 |
 
 配对链接：`catrace://pair?url=http%3A%2F%2F<ip>%3A<port>&token=<token>&name=<电脑名>`。本机 IPv4 用 `if-addrs` 枚举并按 192.168 / 10 / 172.16 排序（避免代理虚拟网卡排在前面）；无局域网地址时回退 127.0.0.1 并提示。
 
@@ -60,7 +62,8 @@
 
 ## 涉及文件
 
-- `src-tauri/src/mobile_bridge.rs` — HTTP 桥、命令队列/Condvar 长轮询、设备状态、活跃 ticker、回复目标表、配置存储 trait、Tauri 命令、Rust 测试
+- `src-tauri/src/mobile_bridge.rs` — HTTP 桥、命令队列/Condvar 长轮询、设备状态、活跃 ticker、`/v1/activity/sync` 与 7 天位图编解码、回复目标表、配置存储 trait、Tauri 命令、Rust 测试
+- `src-tauri/src/db.rs` — `records` 表 `(timestamp, device_id)` 迁移与 `merged_records` 合并视图、对端记录 upsert/窗口清理、读取查询切合并视图与自设备 ID 生成
 - `src-tauri/src/lib.rs` — `mod`、setup 构建并 `manage` 桥状态（传入 `ActivityState` 活跃探针）、命令注册
 - `src-tauri/src/plugins.rs` / `event_http.rs` — 保留 kind 增加 `mobile`
 - `src/api/tauri.ts` — 类型与命令封装
@@ -72,7 +75,8 @@
 
 ## 验证
 
-- `cargo test --manifest-path src-tauri/Cargo.toml --lib mobile_bridge`：19 项（含验证码提取、通知规则/屏蔽/卡片时长/仅活跃暂存补推、聊天会话合并与历史分页/清空、线程历史 SQLite 重载、旧客户端发现应答兼容、同名不同 id 设备保留及移除记录）。
+- `cargo test --manifest-path src-tauri/Cargo.toml --lib mobile_bridge`：21 项（含验证码提取、通知规则/屏蔽/卡片时长/仅活跃暂存补推、聊天会话合并与历史分页/清空、线程历史 SQLite 重载、旧客户端发现应答兼容、同名不同 id 设备保留及移除记录、活跃位图编解码与窗口裁剪、`/v1/activity/sync` 合并/回传/鉴权）。
+- `cargo test --manifest-path src-tauri/Cargo.toml --lib db::tests`：28 项（含旧 `records` 表迁移、`merged_records` 跨设备活跃取或、进程统计仅本机、对端记录单调导入与窗口清理）。
 - `pnpm test`：133 项（含 `MobileToastCard` 回复/失败/警告卡、验证码复制、聊天小窗与加载历史、屏蔽动作、`mobile` 事件路由、sticky 不自动关闭、插件页内置插件设置加载）。
 - `pnpm typecheck`、`pnpm build`、`cargo check` 通过。
 - 未做的验证：真实 Catrace 窗口里的卡片/设置页视觉与 Android 真机实连（按仓库规则未自动起 dev server）。
@@ -83,6 +87,8 @@
 - 发现依赖 UDP 广播（端口 26528），部分路由器/AP 隔离会拦截；配对链接和手动地址+令牌仍作为兜底保留。
 - 手机端发起或接收配对请求都要求手机 App 打开（配对页在前台）；电脑端确认要求主窗进程在跑（`MobilePairingPrompt` 挂在主窗 `MainShell`）。
 - 手机屏幕亮灭只在切换/手机服务启动时上报，不心跳；宿主重启或插件重开后到下一次切换前屏幕状态显示未知。
+- 跨设备活跃同步依赖手机/平板后台服务运行：服务没开或手机被杀后台的时段是未知，不是休息；手机本地只保留最近 7 天分钟记录（含同步来的对端记录），宿主本机原始记录永久保留、对端记录保留最近 7 天。同步走明文局域网 HTTP + 配对令牌，时钟偏差只容忍分钟级；手机端自己记录亮屏累计 ≥ 15 秒才算该分钟活跃。
+- 多台电脑/手机/平板按 `deviceId` 互相同步并中转（如公司电脑 → 手机 → 家里电脑），没有全连接要求；手机端每次同步会把已知设备记录发给所有可达的已配对电脑。
 - 回复是否真正送达取决于手机端执行结果；短信由手机默认 SIM 发出。
 - 聊天小窗按「设备 + 包名 + 通知标题」归并，不解析群聊内发言人；每线程保留最近 200 条、最多 50 个线程；清空聊天记录只清本机历史，不删除当前已弹出的卡片。
 - 屏蔽规则在宿主发布前生效：通知直接丢弃，不写入聊天历史也不增加转发计数（设备最近时间仍会更新）。仅活跃队列在内存中，宿主重启会丢失尚未补推的通知。

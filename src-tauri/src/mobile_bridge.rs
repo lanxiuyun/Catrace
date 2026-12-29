@@ -5,6 +5,7 @@ use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tauri::State;
@@ -38,6 +39,11 @@ const ACTIVITY_TICK_PERIOD: Duration = Duration::from_secs(30);
 const ACTIVITY_TICKER_SLEEP: Duration = Duration::from_millis(80);
 const ACTIVITY_SOURCE_PLUGIN: &str = "mobile";
 const ACTIVITY_SOURCE: &str = "phone";
+pub(crate) const ACTIVITY_SYNC_DAYS: i64 = 7;
+const ACTIVITY_SYNC_DAY_SECS: i64 = 86_400;
+const ACTIVITY_SYNC_SLOTS: usize = 1440;
+const ACTIVITY_SYNC_BYTES: usize = 180;
+const MAX_SYNC_DEVICES: usize = 32;
 pub const MOBILE_DISCOVERY_PORT: u16 = 26528;
 const PAIR_REQUEST_TTL: Duration = Duration::from_secs(120);
 const DISCOVERY_REQUEST_MARKER: &str = "catrace-mobile-discover";
@@ -461,6 +467,32 @@ pub struct BridgeInner {
     command_seq: AtomicU64,
     activity_last: Mutex<Option<Instant>>,
     activity_period: Duration,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ActivityDayBitmap {
+    #[serde(default)]
+    pub known: String,
+    #[serde(default)]
+    pub active: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ActivityDeviceRecords {
+    #[serde(rename = "deviceId")]
+    pub device_id: String,
+    #[serde(default)]
+    pub days: HashMap<String, ActivityDayBitmap>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ActivitySyncRequest {
+    #[serde(rename = "deviceId")]
+    device_id: Option<String>,
+    #[serde(rename = "deviceName")]
+    device_name: Option<String>,
+    #[serde(default)]
+    records: Vec<ActivityDeviceRecords>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1293,6 +1325,124 @@ pub fn record_phone_activity(db: &Db) {
     if let Err(e) = db.recompute_record_active(timestamp, create_if_missing) {
         log_warn!("mobile-bridge", "activity recompute failed: {}", e);
     }
+}
+
+fn activity_sync_window(now_sec: i64) -> (i64, i64) {
+    let end = (now_sec.div_euclid(60) + 1) * 60;
+    let start = end - ACTIVITY_SYNC_DAYS * ACTIVITY_SYNC_DAY_SECS;
+    (start, end)
+}
+
+fn activity_day_key(timestamp: i64) -> Option<String> {
+    chrono::DateTime::<chrono::Utc>::from_timestamp(timestamp, 0)
+        .map(|dt| dt.format("%Y-%m-%d").to_string())
+}
+
+fn activity_slot(timestamp: i64) -> Option<usize> {
+    if timestamp % 60 != 0 {
+        return None;
+    }
+    let slot = (timestamp.rem_euclid(ACTIVITY_SYNC_DAY_SECS) / 60) as usize;
+    (slot < ACTIVITY_SYNC_SLOTS).then_some(slot)
+}
+
+fn set_bitmap_bit(bytes: &mut [u8], slot: usize) {
+    bytes[slot / 8] |= 1 << (slot % 8);
+}
+
+fn bitmap_bit(bytes: &[u8], slot: usize) -> bool {
+    bytes
+        .get(slot / 8)
+        .map(|byte| byte & (1 << (slot % 8)) != 0)
+        .unwrap_or(false)
+}
+
+/// Packs minute rows into per-device, per-UTC-day `known`/`active` bitmaps.
+pub(crate) fn encode_activity_records(
+    rows: &[(String, i64, bool)],
+) -> Vec<ActivityDeviceRecords> {
+    let mut grouped: std::collections::BTreeMap<
+        String,
+        std::collections::BTreeMap<String, ([u8; ACTIVITY_SYNC_BYTES], [u8; ACTIVITY_SYNC_BYTES])>,
+    > = std::collections::BTreeMap::new();
+    for (device_id, timestamp, active) in rows {
+        let (Some(day), Some(slot)) = (activity_day_key(*timestamp), activity_slot(*timestamp))
+        else {
+            continue;
+        };
+        let entry = grouped
+            .entry(device_id.clone())
+            .or_default()
+            .entry(day)
+            .or_insert_with(|| ([0u8; ACTIVITY_SYNC_BYTES], [0u8; ACTIVITY_SYNC_BYTES]));
+        set_bitmap_bit(&mut entry.0, slot);
+        if *active {
+            set_bitmap_bit(&mut entry.1, slot);
+        }
+    }
+    grouped
+        .into_iter()
+        .map(|(device_id, days)| ActivityDeviceRecords {
+            device_id,
+            days: days
+                .into_iter()
+                .map(|(day, (known, active))| {
+                    (
+                        day,
+                        ActivityDayBitmap {
+                            known: base64::engine::general_purpose::STANDARD.encode(known),
+                            active: base64::engine::general_purpose::STANDARD.encode(active),
+                        },
+                    )
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// Unpacks one device's day bitmaps into minute rows clipped to the sync window.
+pub(crate) fn decode_activity_records(
+    records: &ActivityDeviceRecords,
+    window_start: i64,
+    window_end: i64,
+) -> Result<Vec<(String, i64, bool)>, String> {
+    let device_id = records.device_id.trim();
+    if device_id.is_empty() {
+        return Ok(Vec::new());
+    }
+    if records.days.len() > 31 {
+        return Err("too many days in sync payload".into());
+    }
+    let mut out = Vec::new();
+    for (day, bitmap) in &records.days {
+        let Ok(date) = chrono::NaiveDate::parse_from_str(day.trim(), "%Y-%m-%d") else {
+            continue;
+        };
+        let Some(naive) = date.and_hms_opt(0, 0, 0) else {
+            continue;
+        };
+        let day_start = naive.and_utc().timestamp();
+        let known = base64::engine::general_purpose::STANDARD
+            .decode(bitmap.known.trim())
+            .map_err(|_| format!("invalid known bitmap for {day}"))?;
+        let active = base64::engine::general_purpose::STANDARD
+            .decode(bitmap.active.trim())
+            .map_err(|_| format!("invalid active bitmap for {day}"))?;
+        if known.len() != ACTIVITY_SYNC_BYTES || active.len() != ACTIVITY_SYNC_BYTES {
+            return Err(format!("bitmap for {day} must be {ACTIVITY_SYNC_BYTES} bytes"));
+        }
+        for slot in 0..ACTIVITY_SYNC_SLOTS {
+            if !bitmap_bit(&known, slot) {
+                continue;
+            }
+            let timestamp = day_start + slot as i64 * 60;
+            if timestamp < window_start || timestamp >= window_end {
+                continue;
+            }
+            out.push((device_id.to_string(), timestamp, bitmap_bit(&active, slot)));
+        }
+    }
+    Ok(out)
 }
 
 /// Broadcasts on UDP 26528 looking for phones showing the pairing screen.
@@ -2365,6 +2515,7 @@ impl BridgeInner {
                 "state": "approved",
                 "token": token,
                 "desktopName": desktop_name,
+                "deviceId": self.db.self_device_id(),
                 "port": port,
             }),
             PairDecision::Rejected => json!({ "ok": true, "state": "rejected" }),
@@ -2738,6 +2889,7 @@ fn handle_request(mut request: tiny_http::Request, inner: &Arc<BridgeInner>) {
                         "ok": true,
                         "token": token,
                         "desktopName": desktop_name,
+                        "deviceId": inner.db.self_device_id(),
                         "port": port,
                     }),
                 ),
@@ -2796,6 +2948,98 @@ fn handle_request(mut request: tiny_http::Request, inner: &Arc<BridgeInner>) {
                     "service": "catrace-mobile-bridge",
                     "version": 1,
                     "name": name,
+                    "deviceId": inner.db.self_device_id(),
+                }),
+            );
+        }
+        ("POST", "/v1/activity/sync") => {
+            if !authorized {
+                respond_json(request, 401, json!({ "ok": false, "error": "unauthorized" }));
+                return;
+            }
+            let body = match read_body(&mut request) {
+                Ok(bytes) => bytes,
+                Err((status, message)) => {
+                    respond_json(request, status, json!({ "ok": false, "error": message }));
+                    return;
+                }
+            };
+            let raw: ActivitySyncRequest = match serde_json::from_slice(&body) {
+                Ok(value) => value,
+                Err(error) => {
+                    respond_json(
+                        request,
+                        400,
+                        json!({ "ok": false, "error": format!("invalid json: {error}") }),
+                    );
+                    return;
+                }
+            };
+            if raw.records.len() > MAX_SYNC_DEVICES {
+                respond_json(
+                    request,
+                    400,
+                    json!({ "ok": false, "error": "too many devices in sync payload" }),
+                );
+                return;
+            }
+            let sender_id = clip(raw.device_id.as_deref(), 80);
+            if sender_id.is_empty() {
+                respond_json(request, 400, json!({ "ok": false, "error": "missing deviceId" }));
+                return;
+            }
+            let (window_start, window_end) =
+                activity_sync_window(chrono::Utc::now().timestamp());
+            let self_id = inner.db.self_device_id().to_string();
+            let mut incoming = Vec::new();
+            for device in &raw.records {
+                if device.device_id.trim().is_empty() || device.device_id == self_id {
+                    continue;
+                }
+                match decode_activity_records(device, window_start, window_end) {
+                    Ok(rows) => incoming.extend(rows),
+                    Err(error) => {
+                        respond_json(request, 400, json!({ "ok": false, "error": error }));
+                        return;
+                    }
+                }
+            }
+            if let Err(error) = inner.db.upsert_peer_records(&incoming) {
+                respond_json(
+                    request,
+                    500,
+                    json!({ "ok": false, "error": format!("save records failed: {error}") }),
+                );
+                return;
+            }
+            let _ = inner.db.prune_peer_records_before(window_start);
+            inner.register_paired_device(&sender_id, &clip(raw.device_name.as_deref(), 60));
+            let rows = match inner.db.records_for_sync(window_start, window_end) {
+                Ok(rows) => rows,
+                Err(error) => {
+                    respond_json(
+                        request,
+                        500,
+                        json!({ "ok": false, "error": format!("load records failed: {error}") }),
+                    );
+                    return;
+                }
+            };
+            let records = encode_activity_records(&rows);
+            log_info!(
+                "mobile-bridge",
+                "activity sync device={} imported={} exported_rows={}",
+                sender_id,
+                incoming.len(),
+                rows.len()
+            );
+            respond_json(
+                request,
+                200,
+                json!({
+                    "ok": true,
+                    "deviceId": self_id,
+                    "records": records,
                 }),
             );
         }
@@ -4019,6 +4263,91 @@ mod tests {
         let after = bridge.inner.remove_device("phone-a").unwrap();
         assert_eq!(after.devices.len(), 1);
         assert_eq!(after.devices[0].id, "phone-b");
+    }
+
+    #[test]
+    fn activity_bitmaps_round_trip_and_clip_to_window() {
+        let base = 1_700_000_000 / 60 * 60;
+        let rows = vec![
+            ("android-1".to_string(), base, false),
+            ("android-1".to_string(), base + 60, true),
+            ("android-1".to_string(), base + 3600, true),
+        ];
+        let encoded = encode_activity_records(&rows);
+        assert_eq!(encoded.len(), 1);
+        assert_eq!(encoded[0].device_id, "android-1");
+        let decoded = decode_activity_records(&encoded[0], base - 60, base + 7200).unwrap();
+        assert_eq!(decoded, rows);
+        let clipped = decode_activity_records(&encoded[0], base - 60, base + 60).unwrap();
+        assert_eq!(clipped, vec![("android-1".to_string(), base, false)]);
+
+        let mut broken = encoded[0].clone();
+        let day = broken.days.keys().next().cloned().unwrap();
+        broken.days.get_mut(&day).unwrap().known = "not-base64***".into();
+        assert!(decode_activity_records(&broken, base - 60, base + 7200).is_err());
+    }
+
+    #[test]
+    fn activity_sync_endpoint_merges_and_returns_records() {
+        let bridge = start_test_bridge(Duration::from_secs(30));
+        let port = bridge.port;
+        let self_id = bridge.inner.db.self_device_id().to_string();
+        let (_, ping_body) = get_request(port, "/v1/ping", Some("test-token"));
+        let ping: serde_json::Value = serde_json::from_str(&ping_body).unwrap();
+        assert_eq!(ping["deviceId"], self_id);
+
+        let minute = (chrono::Utc::now().timestamp() / 60) * 60;
+        bridge
+            .inner
+            .db
+            .insert_record(minute, true, "code.exe")
+            .unwrap();
+        let phone_rows = vec![
+            ("android-1".to_string(), minute - 120, false),
+            ("android-1".to_string(), minute - 60, true),
+            ("android-1".to_string(), minute, false),
+        ];
+        let payload = json!({
+            "deviceId": "android-1",
+            "deviceName": "Phone",
+            "records": encode_activity_records(&phone_rows),
+        });
+        let (status, body) = post_json(
+            port,
+            "/v1/activity/sync",
+            "test-token",
+            &payload.to_string(),
+        );
+        assert_eq!(status, 200);
+        let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(json["ok"], true);
+        assert_eq!(json["deviceId"], self_id);
+
+        let merged = bridge
+            .inner
+            .db
+            .get_records_between(minute - 180, minute + 60)
+            .unwrap();
+        assert_eq!(
+            merged,
+            vec![(minute - 120, false), (minute - 60, true), (minute, true)]
+        );
+
+        let returned: Vec<ActivityDeviceRecords> =
+            serde_json::from_value(json["records"].clone()).unwrap();
+        let self_records = returned
+            .iter()
+            .find(|d| d.device_id == self_id)
+            .expect("desktop records included");
+        let decoded_self =
+            decode_activity_records(self_records, minute - 7 * 86_400, minute + 60).unwrap();
+        assert!(decoded_self.contains(&(self_id.clone(), minute, true)));
+
+        let status = bridge.inner.status();
+        assert!(status.devices.iter().any(|d| d.id == "android-1"));
+
+        let (status, _) = post_json(port, "/v1/activity/sync", "wrong", &payload.to_string());
+        assert_eq!(status, 401);
     }
 
 }
