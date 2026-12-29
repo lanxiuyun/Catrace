@@ -224,11 +224,16 @@ struct InviteRejectBody {
 
 #[derive(Debug, Deserialize)]
 struct PhoneAnnounce {
+    #[serde(default = "phone_announce_service")]
     service: String,
     #[serde(rename = "deviceId")]
     device_id: String,
     #[serde(rename = "deviceName")]
     device_name: String,
+}
+
+fn phone_announce_service() -> String {
+    PHONE_ANNOUNCE_SERVICE.to_string()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -3957,6 +3962,15 @@ mod tests {
         let key = "mobile:thread:dev-1:com.tencent.mm:李四";
         let reloaded = load_threads(&bridge.inner.db);
         assert_eq!(reloaded.get(key).unwrap().messages[0].text, "你好");
+    }
+
+    #[test]
+    fn phone_announce_accepts_missing_service_for_older_clients() {
+        let announce: PhoneAnnounce =
+            serde_json::from_str(r#"{"deviceId":"dev-1","deviceName":"Pixel 6"}"#).unwrap();
+        assert_eq!(announce.service, PHONE_ANNOUNCE_SERVICE);
+        assert_eq!(announce.device_id, "dev-1");
+        assert_eq!(announce.device_name, "Pixel 6");
     }
 
 }

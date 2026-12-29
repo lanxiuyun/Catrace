@@ -89,7 +89,7 @@ export function MobileSettings({
   const [phones, setPhones] = useState<DiscoveredPhone[]>([])
   const [phoneScanning, setPhoneScanning] = useState(false)
   const [phoneScanDone, setPhoneScanDone] = useState(false)
-  const [invited, setInvited] = useState<{ deviceId: string; deviceName: string } | null>(null)
+  const [invited, setInvited] = useState<{ deviceId: string; deviceName: string; sentAt: number } | null>(null)
   const [rules, setRules] = useState<RuleDraft>(() => fromStatus(status))
   const [rulesSaving, setRulesSaving] = useState(false)
   const [appDraft, setAppDraft] = useState('')
@@ -99,6 +99,8 @@ export function MobileSettings({
   const rulesEdited = useRef(false)
   const statusRef = useRef(status)
   statusRef.current = status
+  const invitedRef = useRef(invited)
+  invitedRef.current = invited
 
   useEffect(() => {
     if (edited.current) return
@@ -129,7 +131,7 @@ export function MobileSettings({
   const invitePhone = async (phone: DiscoveredPhone) => {
     try {
       await sendMobilePairInvite(phone.device_id, phone.device_name || 'Android')
-      setInvited({ deviceId: phone.device_id, deviceName: phone.device_name || 'Android' })
+      setInvited({ deviceId: phone.device_id, deviceName: phone.device_name || 'Android', sentAt: Date.now() })
       showToast(t('plugins.mobile.inviteSent', { name: phone.device_name || 'Android' }))
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('settings.messages.saveFailed'), 'error')
@@ -144,6 +146,23 @@ export function MobileSettings({
         setPortDraft(String(next.port || ''))
       }
       onStatusChange(next)
+      const pending = invitedRef.current
+      if (pending) {
+        const confirmed = next.devices.some(
+          (device) => device.id === pending.deviceId && device.last_seen_at >= pending.sentAt - 2000,
+        )
+        if (confirmed) {
+          invitedRef.current = null
+          setInvited(null)
+          setPhones((previous) => previous.filter((phone) => phone.device_id !== pending.deviceId))
+          setPhoneScanDone(false)
+          showToast(t('plugins.mobile.paired', { name: pending.deviceName }))
+        } else if (Date.now() - pending.sentAt > 120000) {
+          invitedRef.current = null
+          setInvited(null)
+          showToast(t('plugins.mobile.inviteExpired'), 'warning')
+        }
+      }
     } catch (error) {
       console.error('Failed to refresh mobile bridge status', error)
     }
@@ -167,6 +186,14 @@ export function MobileSettings({
       alive = false
       window.removeEventListener('focus', onFocus)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      void refresh()
+    }, 2000)
+    return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

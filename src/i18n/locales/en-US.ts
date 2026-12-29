@@ -426,6 +426,8 @@ export default {
       inviteAgain: 'Send again',
       inviteSent: 'Pairing request sent to “{name}”',
       inviteWaiting: 'Waiting for “{name}” to confirm on the phone…',
+      paired: 'Paired with “{name}”',
+      inviteExpired: 'Pairing request expired; send it again',
       devicesSection: 'Paired devices',
       testSection: 'Test',
       statusTitle: 'Service status',
