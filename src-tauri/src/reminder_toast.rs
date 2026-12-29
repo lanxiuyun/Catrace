@@ -11,6 +11,134 @@ use crate::{
     ReminderWindowData, ReminderWindowStore,
 };
 
+/// Windows `SHQueryUserNotificationState` alone cannot separate exclusive fullscreen
+/// from borderless fullscreen: QUNS_BUSY (2) is also returned for borderless games /
+/// fullscreen browsers, where the transparent toast window composites normally.
+/// - QUNS_RUNNING_D3D_FULL_SCREEN (3) / QUNS_PRESENTATION_MODE (4) always defer.
+/// - QUNS_BUSY (2) only defers when the foreground fullscreen window also forced a
+///   display mode change (the SoundSwitch heuristic for true exclusive fullscreen).
+fn should_defer_for_notification_state(state: i32, display_mode_changed: bool) -> bool {
+    match state {
+        3 | 4 => true,
+        2 => display_mode_changed,
+        _ => false,
+    }
+}
+
+fn rect_covers_monitor(
+    window: (i32, i32, i32, i32),
+    monitor: (i32, i32, i32, i32),
+) -> bool {
+    const TOLERANCE: i32 = 2;
+    let (wl, wt, wr, wb) = window;
+    let (ml, mt, mr, mb) = monitor;
+    wl <= ml + TOLERANCE
+        && wt <= mt + TOLERANCE
+        && wr >= mr - TOLERANCE
+        && wb >= mb - TOLERANCE
+}
+
+#[cfg(windows)]
+fn foreground_fullscreen_changed_display_mode() -> bool {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{
+        EnumDisplaySettingsW, GetMonitorInfoW, MonitorFromWindow, DEVMODEW,
+        ENUM_CURRENT_SETTINGS, ENUM_REGISTRY_SETTINGS, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+    };
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == std::process::id() {
+            return false;
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(hwnd, &mut rect).is_err() {
+            return false;
+        }
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if monitor.0.is_null() {
+            return false;
+        }
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if !GetMonitorInfoW(monitor, &mut info.monitorInfo as *mut _).as_bool() {
+            return false;
+        }
+        let m = info.monitorInfo.rcMonitor;
+        if !rect_covers_monitor(
+            (rect.left, rect.top, rect.right, rect.bottom),
+            (m.left, m.top, m.right, m.bottom),
+        ) {
+            return false;
+        }
+        let device = windows::core::PCWSTR(info.szDevice.as_ptr());
+        let mut current = DEVMODEW::default();
+        current.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+        let mut registry = DEVMODEW::default();
+        registry.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+        let ok_current = EnumDisplaySettingsW(device, ENUM_CURRENT_SETTINGS, &mut current).as_bool();
+        let ok_registry =
+            EnumDisplaySettingsW(device, ENUM_REGISTRY_SETTINGS, &mut registry).as_bool();
+        if !ok_current || !ok_registry {
+            return false;
+        }
+        current.dmPelsWidth != registry.dmPelsWidth
+            || current.dmPelsHeight != registry.dmPelsHeight
+            || current.dmDisplayFrequency != registry.dmDisplayFrequency
+    }
+}
+
+#[cfg(windows)]
+fn fullscreen_suppression_reason() -> Option<&'static str> {
+    use windows::Win32::UI::Shell::SHQueryUserNotificationState;
+    let state = match unsafe { SHQueryUserNotificationState() } {
+        Ok(state) => state.0,
+        Err(_) => return None,
+    };
+    let mode_changed = if state == 2 {
+        foreground_fullscreen_changed_display_mode()
+    } else {
+        false
+    };
+    if !should_defer_for_notification_state(state, mode_changed) {
+        return None;
+    }
+    match state {
+        3 => Some("QUNS_RUNNING_D3D_FULL_SCREEN"),
+        4 => Some("QUNS_PRESENTATION_MODE"),
+        2 => Some("QUNS_BUSY + display mode changed"),
+        _ => None,
+    }
+}
+
+#[cfg(windows)]
+fn fullscreen_suppresses_toast() -> bool {
+    fullscreen_suppression_reason().is_some()
+}
+
+#[cfg(not(windows))]
+fn fullscreen_suppresses_toast() -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+fn fullscreen_suppression_reason() -> Option<&'static str> {
+    None
+}
+
+fn has_active_toast_events(events: &[crate::event::BusEvent]) -> bool {
+    events
+        .iter()
+        .any(|event| matches!(event.display_mode, crate::event::DisplayMode::Toast))
+}
+
 const TOAST_WINDOW_LABEL: &str = window_manager::TOAST_WINDOW_LABEL;
 
 /// 逻辑像素：卡片 360 + 左右阴影出血 16×2。
@@ -281,6 +409,11 @@ fn build_toast_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWin
 pub fn prepare_toast_window(app_handle: &tauri::AppHandle) {
     log_debug!("toast-win", "prepare: start");
 
+    if fullscreen_suppresses_toast() {
+        log_info!("toast-win", "prepare: deferred while fullscreen app owns display");
+        return;
+    }
+
     if app_handle.get_webview_window(TOAST_WINDOW_LABEL).is_some() {
         log_debug!("toast-win", "prepare: window already exists, skip build");
         return;
@@ -315,6 +448,17 @@ pub fn prepare_toast_window(app_handle: &tauri::AppHandle) {
 /// 确保 Toast 窗口存在并显示（不向页面注入通知内容）。
 /// Event Bus 路径：内容由前端 listen `catrace:event` 渲染；此处只负责窗口生命周期。
 pub fn ensure_toast_window_visible(app_handle: &tauri::AppHandle) {
+    // Fullscreen games bypass desktop composition: never leave an invisible toast window.
+    // The event stays active on the bus and is replayed by the fullscreen guard on exit.
+    if fullscreen_suppresses_toast() {
+        log_debug!(
+            "toast-win",
+            "ensure: deferred while fullscreen app owns display"
+        );
+        release_toast_window_for_fullscreen(app_handle);
+        return;
+    }
+
     // 已可见：连点堆叠时不必反复抢 mutex / Win32 show / eval
     if let Some(window) = app_handle.get_webview_window(TOAST_WINDOW_LABEL) {
         if window.is_visible().unwrap_or(false) {
@@ -398,6 +542,76 @@ pub fn ensure_toast_window_visible(app_handle: &tauri::AppHandle) {
     });
 }
 
+fn release_toast_window_for_fullscreen(app_handle: &tauri::AppHandle) {
+    if app_handle.get_webview_window(TOAST_WINDOW_LABEL).is_none() {
+        return;
+    }
+    let app = app_handle.clone();
+    tauri::async_runtime::spawn(async move {
+        let _guard = TOAST_MUTEX.lock().await;
+        if let Some(window) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+            log_info!(
+                "toast-win",
+                "fullscreen: destroying toast window to defer active cards"
+            );
+            if let Err(e) = window.destroy() {
+                log_warn!("toast-win", "fullscreen: destroy toast window failed: {}", e);
+            }
+            reset_toast_content_size();
+        }
+    });
+}
+
+/// Watches Windows notification state: while a fullscreen game owns the display no
+/// toast window is created or kept; after exit, active Toast events are replayed by
+/// building the toast window (its frontend hydrates Event Bus active events).
+pub fn start_fullscreen_toast_guard(
+    app_handle: tauri::AppHandle,
+    bus: crate::bus::EventBus,
+) {
+    std::thread::spawn(move || {
+        let mut suppressed = fullscreen_suppresses_toast();
+        if suppressed {
+            log_info!(
+                "toast-win",
+                "fullscreen guard: fullscreen app active at startup — toasts deferred"
+            );
+            release_toast_window_for_fullscreen(&app_handle);
+        }
+        loop {
+            std::thread::sleep(Duration::from_millis(1000));
+            let now = fullscreen_suppresses_toast();
+            if now == suppressed {
+                continue;
+            }
+            suppressed = now;
+            if now {
+                log_info!(
+                    "toast-win",
+                    "fullscreen guard: exclusive fullscreen active ({}) — deferring toasts",
+                    fullscreen_suppression_reason().unwrap_or("unknown")
+                );
+                release_toast_window_for_fullscreen(&app_handle);
+            } else {
+                let has_pending = bus
+                    .active_events()
+                    .map(|events| has_active_toast_events(&events))
+                    .unwrap_or(false);
+                log_info!(
+                    "toast-win",
+                    "fullscreen guard: fullscreen app exited — replay pending toasts={}",
+                    has_pending
+                );
+                if has_pending {
+                    ensure_toast_window_visible(&app_handle);
+                } else {
+                    reset_toast_content_size();
+                }
+            }
+        }
+    });
+}
+
 /// 轻量模式：卡片清空后销毁 Toast 窗口（而非 hide 复用），下次通知由
 /// ensure_toast_window_visible 按需重建。走 TOAST_MUTEX 与 ensure/create 串行，
 /// 防止销毁与重建并发竞争窗口句柄。
@@ -428,6 +642,13 @@ pub fn create_toast_window(
     kind: &str,
     store: &ReminderWindowStore,
 ) {
+    if fullscreen_suppresses_toast() {
+        log_debug!(
+            "toast-win",
+            "create_toast_window: deferred while fullscreen app owns display"
+        );
+        return;
+    }
     let data = ReminderWindowData {
         kind: kind.to_string(),
         boundary,
@@ -576,7 +797,73 @@ pub fn create_update_toast_window(
 
 #[cfg(test)]
 mod tests {
-    use super::{physical_content_px, FOREGROUND_PATROL_TICKS_MS};
+    use super::{
+        has_active_toast_events, physical_content_px, rect_covers_monitor,
+        should_defer_for_notification_state, FOREGROUND_PATROL_TICKS_MS,
+    };
+
+    #[test]
+    fn borderless_fullscreen_does_not_defer_but_exclusive_modes_do() {
+        // QUNS_BUSY is also returned by borderless fullscreen games/browsers.
+        assert!(
+            !should_defer_for_notification_state(2, false),
+            "QUNS_BUSY without a display mode change = borderless, keep toasts visible"
+        );
+        assert!(
+            should_defer_for_notification_state(2, true),
+            "QUNS_BUSY + display mode change = exclusive fullscreen"
+        );
+        assert!(should_defer_for_notification_state(3, false), "QUNS_RUNNING_D3D_FULL_SCREEN");
+        assert!(should_defer_for_notification_state(4, false), "QUNS_PRESENTATION_MODE");
+        assert!(!should_defer_for_notification_state(1, false), "QUNS_NOT_PRESENT");
+        assert!(!should_defer_for_notification_state(5, false), "QUNS_ACCEPTS_NOTIFICATIONS");
+        assert!(!should_defer_for_notification_state(6, false), "QUNS_QUIET_TIME");
+        assert!(!should_defer_for_notification_state(7, false), "QUNS_APP");
+        assert!(!should_defer_for_notification_state(0, false), "invalid/unknown");
+    }
+
+    #[test]
+    fn monitor_coverage_check_uses_small_tolerance() {
+        let monitor = (0, 0, 2560, 1440);
+        assert!(rect_covers_monitor((0, 0, 2560, 1440), monitor));
+        assert!(rect_covers_monitor((-1, 0, 2560, 1441), monitor));
+        assert!(!rect_covers_monitor((0, 0, 2557, 1440), monitor));
+        assert!(!rect_covers_monitor((100, 100, 2560, 1440), monitor));
+    }
+
+    #[test]
+    fn active_toast_filter_only_matches_toast_display_mode() {
+        use crate::event::{BusEvent, DisplayMode, EventLevel, EventSource, EventStatus};
+        let base = |display_mode: DisplayMode| BusEvent {
+            id: "id".into(),
+            event_type: "test.event".into(),
+            source: EventSource::Internal,
+            kind: "sdk".into(),
+            display_mode,
+            level: EventLevel::Info,
+            title: "t".into(),
+            body: String::new(),
+            actions: vec![],
+            progress: None,
+            sticky: None,
+            payload: serde_json::json!({}),
+            created_at: 0,
+            updated_at: 0,
+            status: EventStatus::Active,
+            revision: 1,
+            resolved_at: None,
+            resolution: None,
+            expires_at: None,
+            correlation_id: None,
+            dedupe_key: None,
+        };
+        assert!(!has_active_toast_events(&[]));
+        assert!(!has_active_toast_events(&[base(DisplayMode::Popup)]));
+        assert!(has_active_toast_events(&[
+            base(DisplayMode::Popup),
+            base(DisplayMode::Toast)
+        ]));
+    }
 
     #[test]
     fn physical_size_matches_dpi_only_when_text_scale_is_default() {

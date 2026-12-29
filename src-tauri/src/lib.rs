@@ -1075,6 +1075,10 @@ pub fn run() {
                 reminder_toast::prepare_toast_window(app.app_handle());
             }
 
+            // Fullscreen games bypass desktop composition: defer toasts until the game exits
+            let fullscreen_guard_bus = app.state::<crate::bus::EventBus>().inner().clone();
+            reminder_toast::start_fullscreen_toast_guard(app.app_handle().clone(), fullscreen_guard_bus);
+
             // Event SDK HTTP API (127.0.0.1:26526) — external publish/update/resolve
             let event_bus_for_http = app.state::<crate::bus::EventBus>().inner().clone();
             let plugin_mgr_for_http = app.state::<plugins::PluginManager>().inner().clone();
