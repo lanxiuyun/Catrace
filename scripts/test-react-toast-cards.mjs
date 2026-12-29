@@ -124,6 +124,8 @@ function harness() {
     importer: null,
     updateSource: 'auto', savedSources: [], opened: [], failSaveSource: false,
     replyCalls: [], failReply: false,
+    blockedApps: [], blockedTitles: [], clipboard: [],
+    threadPages: {},
   }
   const registry = { getPlugin: id => state.registry.get(id) }
   const usePluginRegistry = select => select(registry)
@@ -143,6 +145,18 @@ function harness() {
       replyMobileBridge: async (eventId, text) => {
         if (state.failReply) throw new Error('通知已失效')
         state.replyCalls.push([eventId, text])
+      },
+      blockMobileApp: async (appName, packageName) => {
+        state.blockedApps.push([appName, packageName])
+        return {}
+      },
+      blockMobileTitle: async (title) => {
+        state.blockedTitles.push(title)
+        return {}
+      },
+      getMobileThreadMessages: async (threadKey, beforeId, limit) => {
+        const page = state.threadPages[`${threadKey}|${beforeId}`] || { messages: [], has_more: false }
+        return typeof page === 'function' ? page(limit) : page
       },
       setUpdateSource: async source => {
         if (state.failSaveSource) throw new Error('intentional source save failure')
@@ -184,6 +198,9 @@ function harness() {
       window: {
         addEventListener(name, callback) { listeners.set(name, callback) },
         removeEventListener(name, callback) { if (listeners.get(name) === callback) listeners.delete(name) },
+      },
+      navigator: {
+        clipboard: { writeText: async text => { state.clipboard.push(text) } },
       },
       async __testImport(url) { state.imports.push(url); return state.importer ? state.importer(url) : state.module },
     }, { filename: relative })
@@ -271,8 +288,8 @@ test('mobile card replies through the backend, shows sent state, closes and keep
   let closed = 0
   const props = { event, isHovered: false, onClose: () => closed++ }
   let tree = h.render('MobileToastCard', props)
-  assert.match(renderToStaticMarkup(tree), /微信/)
-  assert.match(renderToStaticMarkup(tree), /Pixel 6/)
+  assert.match(renderToStaticMarkup(tree), /微/)
+  assert.doesNotMatch(renderToStaticMarkup(tree), /Pixel 6/)
   assert.match(renderToStaticMarkup(tree), /今晚回家吃饭吗/)
   const input = descendants(tree).find(item => item.type === 'input')
   input.props.onChange({ target: { value: ' 好的 ' } })
@@ -312,6 +329,101 @@ test('mobile failure card renders warning without reply controls', () => {
   assert.match(renderToStaticMarkup(tree), /回复发送失败/)
   assert.equal(descendants(tree).some(item => item.type === 'input'), false)
   assert.equal(descendants(tree).some(item => item.type === 'form'), false)
+})
+
+test('mobile OTP card shows the code with copy action and no reply form', async () => {
+  const h = harness()
+  const tree = h.render('MobileToastCard', {
+    event: {
+      id: 'otp-1', kind: 'mobile', sticky: false, title: '95588', body: '您的验证码是 654321',
+      payload: {
+        device_name: 'Pixel 6', app_name: '信息', package_name: 'com.android.mms', title: '95588', body: '您的验证码是 654321',
+        notice_kind: 'otp', otp: '654321', replyable: false, auto_hide_ms: 10000,
+      },
+    },
+  })
+  const html = renderToStaticMarkup(tree)
+  assert.match(html, /otp-chip/)
+  assert.match(html, /654321/)
+  assert.match(html, /class="bar/)
+  assert.equal(descendants(tree).some(item => item.type === 'input'), false)
+  const copyButton = buttons(tree).find(item => item.props.className === 'copy-btn')
+  copyButton.props.onClick({ stopPropagation() {} })
+  await flush()
+  assert.deepEqual(h.state.clipboard, ['654321'])
+  assert.match(renderToStaticMarkup(h.render('MobileToastCard', {
+    event: {
+      id: 'otp-1', kind: 'mobile', sticky: false, title: '95588', body: '您的验证码是 654321',
+      payload: { app_name: '信息', title: '95588', notice_kind: 'otp', otp: '654321', replyable: false },
+    },
+  })), /mobile\.card\.copied/)
+  h.unmount('MobileToastCard')
+})
+
+test('mobile chat card merges bubbles, loads older history and keeps reply', async () => {
+  const h = harness()
+  const event = {
+    id: 'chat-1', kind: 'mobile', sticky: true, title: '张三', body: '晚上吃啥',
+    payload: {
+      device_name: 'Pixel 6', app_name: '微信', package_name: 'com.tencent.mm', title: '张三', body: '晚上吃啥',
+      notice_kind: 'chat', replyable: true, thread_key: 'mobile:thread:dev-1:com.tencent.mm:张三',
+      thread_count: 2, has_more: true, messages: [{ id: 'm2', text: '晚上吃啥', at: 2000 }],
+    },
+  }
+  h.state.threadPages['mobile:thread:dev-1:com.tencent.mm:张三|m2'] = {
+    messages: [{ id: 'm1', text: '在吗', at: 1000 }], has_more: false,
+  }
+  const key = 'MobileToastCard-chat'
+  let tree = h.render('MobileToastCard', { event }, key)
+  let html = renderToStaticMarkup(tree)
+  assert.match(html, /class="thread/)
+  assert.match(html, /晚上吃啥/)
+  assert.ok(descendants(tree).some(item => item.type === 'form'))
+  const more = buttons(tree).find(item => item.props.className === 'thread-up')
+  more.props.onClick({ stopPropagation() {} })
+  await flush()
+  tree = h.render('MobileToastCard', { event }, key)
+  html = renderToStaticMarkup(tree)
+  assert.match(html, /在吗/)
+  assert.match(html, /晚上吃啥/)
+  assert.equal(buttons(tree).some(item => item.props.className === 'thread-up'), false)
+  h.unmount(key)
+})
+
+test('mobile card block actions persist the app or title and close the card', async () => {
+  const h = harness()
+  const event = {
+    id: 'block-1', kind: 'mobile', sticky: false, title: '张三', body: '你好',
+    payload: {
+      device_name: 'Pixel 6', app_name: '微信', package_name: 'com.tencent.mm', title: '张三', body: '你好',
+      notice_kind: 'normal', replyable: false,
+    },
+  }
+  let closed = 0
+  const key = 'MobileToastCard-block'
+  let tree = h.render('MobileToastCard', { event, onClose: () => closed++ }, key)
+  const actions = () => buttons(tree).filter(item => (item.props.className || '').startsWith('block-btn'))
+  assert.equal(actions().length, 2)
+  actions()[0].props.onClick({ stopPropagation() {} })
+  tree = h.render('MobileToastCard', { event, onClose: () => closed++ }, key)
+  assert.match(renderToStaticMarkup(tree), /is-armed/)
+  assert.equal(closed, 0)
+  actions()[0].props.onClick({ stopPropagation() {} })
+  await flush()
+  assert.deepEqual(h.state.blockedApps, [['微信', 'com.tencent.mm']])
+  assert.equal(closed, 1)
+  h.unmount(key)
+
+  closed = 0
+  const key2 = 'MobileToastCard-block-title'
+  tree = h.render('MobileToastCard', { event, onClose: () => closed++ }, key2)
+  actions()[1].props.onClick({ stopPropagation() {} })
+  tree = h.render('MobileToastCard', { event, onClose: () => closed++ }, key2)
+  actions()[1].props.onClick({ stopPropagation() {} })
+  await flush()
+  assert.deepEqual(h.state.blockedTitles, ['张三'])
+  assert.equal(closed, 1)
+  h.unmount(key2)
 })
 
 test('rest timer clamps progress and each SVG uses unique definitions; special day retains the flag', () => {

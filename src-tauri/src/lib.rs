@@ -1084,11 +1084,16 @@ pub fn run() {
             // Mobile companion bridge (0.0.0.0:26527): phone pairing, notifications and replies
             let mobile_bus = app.state::<crate::bus::EventBus>().inner().clone();
             let mobile_activity_db = db.clone();
+            let mobile_active_state = state.clone();
             let mobile_state = mobile_bridge::BridgeInner::new(
                 db.clone(),
                 mobile_bridge::tauri_config_store(app.app_handle().clone()),
                 mobile_bridge::bus_publisher(mobile_bus),
                 Arc::new(move || mobile_bridge::record_phone_activity(&mobile_activity_db)),
+                Arc::new(move || {
+                    let guard = mobile_active_state.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.active_seconds > 0 || guard.screen.active() == Some(true)
+                }),
             );
             app.manage(mobile_state);
 
@@ -1365,6 +1370,11 @@ pub fn run() {
             mobile_bridge::get_mobile_pair_requests,
             mobile_bridge::respond_mobile_pair_request,
             mobile_bridge::update_mobile_bridge_config,
+            mobile_bridge::update_mobile_notification_settings,
+            mobile_bridge::block_mobile_app,
+            mobile_bridge::block_mobile_title,
+            mobile_bridge::clear_mobile_chat_history,
+            mobile_bridge::get_mobile_thread_messages,
             mobile_bridge::rotate_mobile_bridge_token,
             mobile_bridge::send_mobile_bridge_test,
             mobile_bridge::reply_mobile_bridge,

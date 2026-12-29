@@ -28,6 +28,12 @@ const HeroUI = {
   Button: ({ children, variant, size, ...props }) => React.createElement('button', props, children),
   Input: primitive, TextArea: primitive, Select: compound(), ListBox: compound(), Slider: compound(),
   NumberField: compound(), ToggleButton: primitive, ToggleButtonGroup: compound(), ToggleButtonGroupSeparator: primitive,
+  Chip: primitive,
+  Switch: Object.assign(primitive, { Content: primitive, Control: primitive, Thumb: primitive }),
+  AlertDialog: {
+    Backdrop: primitive, Container: primitive, Dialog: primitive, CloseTrigger: primitive,
+    Header: primitive, Icon: primitive, Heading: primitive, Body: primitive, Footer: primitive,
+  },
 }
 
 function hooks() {
@@ -111,7 +117,7 @@ function harness(locale = 'en-US', apiOverrides = {}) {
   }
   api = {
     ...evaluate('src/api/tauri.ts'),
-    getMobileBridgeStatus: async () => ({ enabled: true, running: false, port: 26527, listen_error: '', token: '', desktop_name: '', hostname: '', addresses: [], links: [], devices: [], stats: { notifications: 0, replies: 0, reply_results: 0 } }),
+    getMobileBridgeStatus: async () => ({ enabled: true, running: false, port: 26527, listen_error: '', token: '', desktop_name: '', hostname: '', addresses: [], links: [], devices: [], stats: { notifications: 0, replies: 0, reply_results: 0 }, card_duration_sec: 10, only_push_when_active: false, chat_apps: ['微信', 'QQ'], blocked_apps: [], blocked_titles: [] }),
     ...apiOverrides,
   }
   return {

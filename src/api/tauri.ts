@@ -484,6 +484,30 @@ export interface MobileBridgeStatus {
   links: MobileBridgeLink[]
   devices: MobileBridgeDevice[]
   stats: MobileBridgeStats
+  card_duration_sec: number
+  only_push_when_active: boolean
+  chat_apps: string[]
+  blocked_apps: string[]
+  blocked_titles: string[]
+}
+
+export interface MobileChatMessage {
+  id: string
+  text: string
+  at: number
+}
+
+export interface MobileThreadMessagesPage {
+  messages: MobileChatMessage[]
+  has_more: boolean
+}
+
+export interface MobileNotificationSettings {
+  card_duration_sec: number
+  only_push_when_active: boolean
+  chat_apps: string[]
+  blocked_apps: string[]
+  blocked_titles: string[]
 }
 
 export async function getMobileBridgeStatus(): Promise<MobileBridgeStatus> {
@@ -539,6 +563,32 @@ export async function sendMobileBridgeTest(): Promise<void> {
 
 export async function replyMobileBridge(eventId: string, text: string): Promise<void> {
   return invoke('reply_mobile_bridge', { eventId, text })
+}
+
+export async function updateMobileNotificationSettings(
+  settings: MobileNotificationSettings,
+): Promise<MobileBridgeStatus> {
+  return invoke('update_mobile_notification_settings', { settings })
+}
+
+export async function blockMobileApp(appName: string, packageName: string): Promise<MobileBridgeStatus> {
+  return invoke('block_mobile_app', { appName, packageName })
+}
+
+export async function blockMobileTitle(title: string): Promise<MobileBridgeStatus> {
+  return invoke('block_mobile_title', { title })
+}
+
+export async function clearMobileChatHistory(): Promise<void> {
+  return invoke('clear_mobile_chat_history')
+}
+
+export async function getMobileThreadMessages(
+  threadKey: string,
+  beforeId = '',
+  limit = 20,
+): Promise<MobileThreadMessagesPage> {
+  return invoke('get_mobile_thread_messages', { threadKey, beforeId, limit })
 }
 
 // ---------- External plugins ----------

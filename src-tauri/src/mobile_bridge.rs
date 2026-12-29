@@ -20,6 +20,14 @@ const PLUGIN_ID: &str = "mobile";
 const MIN_PORT: u16 = 1024;
 const MAX_PORT: u16 = 65535;
 const DEVICES_SETTING_KEY: &str = "mobile_devices";
+const THREADS_SETTING_KEY: &str = "mobile_chat_threads";
+const MAX_CHAT_THREADS: usize = 50;
+const MAX_THREAD_MESSAGES: usize = 200;
+const THREAD_PAGE_SIZE: usize = 20;
+const MAX_SETTING_LIST: usize = 50;
+const DEFAULT_CARD_DURATION_SEC: u32 = 10;
+const MAX_CARD_DURATION_SEC: u32 = 600;
+const PENDING_FLUSH_INTERVAL: Duration = Duration::from_millis(300);
 const MAX_BODY_BYTES: usize = 128 * 1024;
 const MAX_COMMAND_QUEUE: usize = 100;
 const MAX_REPLY_TARGETS: usize = 200;
@@ -50,6 +58,54 @@ const SMS_PACKAGES: &[&str] = &[
 
 pub type PublishFn = Arc<dyn Fn(OutgoingToast) -> Result<String, String> + Send + Sync>;
 pub type ActivityFn = Arc<dyn Fn() + Send + Sync>;
+pub type ActiveFn = Arc<dyn Fn() -> bool + Send + Sync>;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub id: String,
+    pub text: String,
+    pub at: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ThreadMessagesPage {
+    pub messages: Vec<ChatMessage>,
+    pub has_more: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+struct ChatThread {
+    #[serde(default)]
+    key: String,
+    #[serde(default)]
+    device_id: String,
+    #[serde(default)]
+    package_name: String,
+    #[serde(default)]
+    app_name: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    messages: Vec<ChatMessage>,
+    #[serde(default)]
+    updated_at: i64,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct ThreadStore {
+    #[serde(default)]
+    threads: Vec<ChatThread>,
+}
+
+#[derive(Clone, Debug)]
+struct PendingToast {
+    toast: OutgoingToast,
+    reply_target: Option<ReplyTarget>,
+    device_id: String,
+    app_name: String,
+    title_len: usize,
+    replyable: bool,
+}
 
 /// Card data handed to the host publisher (EventBus in production, a recorder in tests).
 #[derive(Clone, Debug)]
@@ -185,6 +241,30 @@ pub struct MobilePluginConfig {
     token: String,
     #[serde(default)]
     desktop_name: String,
+    #[serde(default = "default_card_duration_sec")]
+    card_duration_sec: u32,
+    #[serde(default)]
+    only_push_when_active: bool,
+    #[serde(default = "default_chat_apps")]
+    chat_apps: Vec<String>,
+    #[serde(default)]
+    blocked_apps: Vec<String>,
+    #[serde(default)]
+    blocked_titles: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MobileNotificationSettings {
+    #[serde(default = "default_card_duration_sec")]
+    pub card_duration_sec: u32,
+    #[serde(default)]
+    pub only_push_when_active: bool,
+    #[serde(default = "default_chat_apps")]
+    pub chat_apps: Vec<String>,
+    #[serde(default)]
+    pub blocked_apps: Vec<String>,
+    #[serde(default)]
+    pub blocked_titles: Vec<String>,
 }
 
 fn default_enabled() -> bool {
@@ -195,6 +275,14 @@ fn default_port() -> u16 {
     MOBILE_BRIDGE_DEFAULT_PORT
 }
 
+fn default_card_duration_sec() -> u32 {
+    DEFAULT_CARD_DURATION_SEC
+}
+
+fn default_chat_apps() -> Vec<String> {
+    vec!["微信".into(), "QQ".into()]
+}
+
 impl Default for MobilePluginConfig {
     fn default() -> Self {
         Self {
@@ -202,6 +290,11 @@ impl Default for MobilePluginConfig {
             port: MOBILE_BRIDGE_DEFAULT_PORT,
             token: String::new(),
             desktop_name: String::new(),
+            card_duration_sec: DEFAULT_CARD_DURATION_SEC,
+            only_push_when_active: false,
+            chat_apps: default_chat_apps(),
+            blocked_apps: Vec::new(),
+            blocked_titles: Vec::new(),
         }
     }
 }
@@ -249,6 +342,11 @@ struct BridgeConfig {
     port: u16,
     token: String,
     desktop_name: String,
+    card_duration_sec: u32,
+    only_push_when_active: bool,
+    chat_apps: Vec<String>,
+    blocked_apps: Vec<String>,
+    blocked_titles: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -325,6 +423,11 @@ pub struct MobileBridgeStatus {
     pub links: Vec<MobileBridgeLink>,
     pub devices: Vec<MobileBridgeDeviceView>,
     pub stats: MobileBridgeStats,
+    pub card_duration_sec: u32,
+    pub only_push_when_active: bool,
+    pub chat_apps: Vec<String>,
+    pub blocked_apps: Vec<String>,
+    pub blocked_titles: Vec<String>,
 }
 
 struct ServerRuntime {
@@ -339,6 +442,9 @@ pub struct BridgeInner {
     db: Db,
     publish: PublishFn,
     observe_activity: ActivityFn,
+    is_active: ActiveFn,
+    threads: Mutex<HashMap<String, ChatThread>>,
+    pending: Mutex<VecDeque<PendingToast>>,
     commands: Mutex<VecDeque<RemoteCommand>>,
     command_cond: Condvar,
     devices: Mutex<HashMap<String, DeviceState>>,
@@ -529,6 +635,227 @@ fn start_discovery_responder(inner: &Arc<BridgeInner>, port: u16) {
     });
 }
 
+fn sanitize_setting_list(values: &[String], max_chars: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in values {
+        let value: String = raw.trim().chars().take(max_chars).collect();
+        if value.is_empty() {
+            continue;
+        }
+        let lower = value.to_lowercase();
+        if out.iter().any(|item| item.to_lowercase() == lower) {
+            continue;
+        }
+        out.push(value);
+        if out.len() >= MAX_SETTING_LIST {
+            break;
+        }
+    }
+    out
+}
+
+fn sanitize_card_duration(sec: u32) -> u32 {
+    if sec == 0 {
+        0
+    } else {
+        sec.clamp(3, MAX_CARD_DURATION_SEC)
+    }
+}
+
+fn app_entry_matches(entry: &str, app_name: &str, package_name: &str) -> bool {
+    let wanted = entry.trim().to_lowercase();
+    if wanted.is_empty() {
+        return false;
+    }
+    wanted == app_name.trim().to_lowercase() || wanted == package_name.trim().to_lowercase()
+}
+
+fn is_chat_app(app_name: &str, package_name: &str, chat_apps: &[String]) -> bool {
+    chat_apps
+        .iter()
+        .any(|entry| app_entry_matches(entry, app_name, package_name))
+}
+
+fn is_blocked_notification(
+    app_name: &str,
+    package_name: &str,
+    title: &str,
+    blocked_apps: &[String],
+    blocked_titles: &[String],
+) -> bool {
+    if blocked_apps
+        .iter()
+        .any(|entry| app_entry_matches(entry, app_name, package_name))
+    {
+        return true;
+    }
+    let title_lower = title.to_lowercase();
+    blocked_titles.iter().any(|entry| {
+        let needle = entry.trim().to_lowercase();
+        !needle.is_empty() && title_lower.contains(&needle)
+    })
+}
+
+fn chat_thread_key(device_id: &str, package_name: &str, title: &str) -> String {
+    format!("mobile:thread:{device_id}:{package_name}:{title}")
+}
+
+fn chat_message_timestamp(posted_at: i64, at: i64) -> i64 {
+    if posted_at > 0 { posted_at } else { at }
+}
+
+fn normalize_digit(ch: char) -> Option<char> {
+    if ch.is_ascii_digit() {
+        return Some(ch);
+    }
+    let code = ch as u32;
+    if (0xFF10..=0xFF19).contains(&code) {
+        return char::from_u32(code - 0xFF10 + 0x30);
+    }
+    None
+}
+
+const OTP_ASCII_KEYWORDS: &[&str] = &[
+    "otp",
+    "verification code",
+    "security code",
+    "authentication code",
+    "auth code",
+    "one-time password",
+    "one-time code",
+    "one time password",
+    "one time code",
+];
+const OTP_CJK_KEYWORDS: &[&str] = &[
+    "验证码", "校验码", "动态码", "动态密码", "短信码", "短信验证", "登录码", "确认码",
+    "授权码", "安全码", "识别码", "提取码", "兑换码",
+];
+
+fn has_otp_keyword(text: &str) -> bool {
+    if OTP_CJK_KEYWORDS.iter().any(|keyword| text.contains(keyword)) {
+        return true;
+    }
+    let lower = text.to_ascii_lowercase();
+    OTP_ASCII_KEYWORDS
+        .iter()
+        .any(|keyword| lower.contains(keyword))
+}
+
+fn is_otp_keyword_near(chars: &[char], start: usize, end: usize) -> bool {
+    // Check up to 24 chars before and after the candidate code.
+    let from = start.saturating_sub(24);
+    let to = (end + 24).min(chars.len());
+    let window: String = chars[from..to].iter().collect();
+    has_otp_keyword(&window)
+}
+
+fn scan_otp_codes(text: &str, require_keyword: bool) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut index = 0usize;
+    while index < chars.len() {
+        if normalize_digit(chars[index]).is_none() {
+            index += 1;
+            continue;
+        }
+        // Do not start inside a larger digit run.
+        if index > 0 && normalize_digit(chars[index - 1]).is_some() {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        let mut digits = String::new();
+        let mut cursor = index;
+        while cursor < chars.len() {
+            if let Some(digit) = normalize_digit(chars[cursor]) {
+                digits.push(digit);
+                cursor += 1;
+                continue;
+            }
+            // Allow a single space or hyphen between digit groups, e.g. "123 456".
+            let separator = chars[cursor];
+            let next_is_digit = cursor + 1 < chars.len()
+                && normalize_digit(chars[cursor + 1]).is_some();
+            if (separator == ' ' || separator == '-' || separator == '\t') && next_is_digit {
+                cursor += 1;
+                continue;
+            }
+            break;
+        }
+        let end = cursor;
+        let length = digits.len();
+        let bounded_after = end >= chars.len() || normalize_digit(chars[end]).is_none();
+        if (4..=8).contains(&length) && bounded_after {
+            if !require_keyword || is_otp_keyword_near(&chars, start, end) {
+                return Some(digits);
+            }
+        }
+        index = end.max(start + 1);
+    }
+    None
+}
+
+/// Extract a 4-8 digit verification code when a code keyword appears nearby.
+fn extract_otp(title: &str, body: &str) -> Option<String> {
+    if let Some(code) = scan_otp_codes(body, true) {
+        return Some(code);
+    }
+    if has_otp_keyword(title) {
+        if let Some(code) =
+            scan_otp_codes(body, false).or_else(|| scan_otp_codes(title, false))
+        {
+            return Some(code);
+        }
+    }
+    scan_otp_codes(title, true)
+}
+
+fn card_timing(replyable: bool, duration_sec: u32) -> (bool, u64) {
+    let sticky = replyable || duration_sec == 0;
+    let auto_hide_ms = if sticky {
+        0
+    } else {
+        duration_sec as u64 * 1000
+    };
+    (sticky, auto_hide_ms)
+}
+
+fn load_threads(db: &Db) -> HashMap<String, ChatThread> {
+    let raw = db.get_setting(THREADS_SETTING_KEY, "");
+    if raw.trim().is_empty() {
+        return HashMap::new();
+    }
+    let parsed: ThreadStore = match serde_json::from_str(&raw) {
+        Ok(store) => store,
+        Err(error) => {
+            log_warn!("mobile-bridge", "ignoring malformed chat history: {}", error);
+            return HashMap::new();
+        }
+    };
+    let mut out = HashMap::new();
+    for mut thread in parsed.threads {
+        if thread.key.trim().is_empty() {
+            continue;
+        }
+        if thread.messages.len() > MAX_THREAD_MESSAGES {
+            let drop = thread.messages.len() - MAX_THREAD_MESSAGES;
+            thread.messages.drain(0..drop);
+        }
+        out.insert(thread.key.clone(), thread);
+    }
+    out
+}
+
+fn save_threads(db: &Db, threads: &HashMap<String, ChatThread>) {
+    let mut list: Vec<ChatThread> = threads.values().cloned().collect();
+    list.sort_by(|a, b| a.updated_at.cmp(&b.updated_at));
+    let store = ThreadStore { threads: list };
+    if let Ok(raw) = serde_json::to_string(&store) {
+        if let Err(error) = db.set_setting(THREADS_SETTING_KEY, &raw) {
+            log_warn!("mobile-bridge", "persist chat history failed: {}", error);
+        }
+    }
+}
+
 fn load_config(store: &dyn MobileConfigStore) -> BridgeConfig {
     let raw = store.load();
     let port = normalize_port(raw.port);
@@ -540,6 +867,11 @@ fn load_config(store: &dyn MobileConfigStore) -> BridgeConfig {
             port,
             token: token.clone(),
             desktop_name: raw.desktop_name.trim().chars().take(60).collect(),
+            card_duration_sec: sanitize_card_duration(raw.card_duration_sec),
+            only_push_when_active: raw.only_push_when_active,
+            chat_apps: sanitize_setting_list(&raw.chat_apps, 80),
+            blocked_apps: sanitize_setting_list(&raw.blocked_apps, 80),
+            blocked_titles: sanitize_setting_list(&raw.blocked_titles, 200),
         };
         if let Err(e) = store.save(&persisted) {
             log_warn!("mobile-bridge", "persist generated token failed: {}", e);
@@ -550,6 +882,11 @@ fn load_config(store: &dyn MobileConfigStore) -> BridgeConfig {
         port,
         token,
         desktop_name: raw.desktop_name.trim().chars().take(60).collect(),
+        card_duration_sec: sanitize_card_duration(raw.card_duration_sec),
+        only_push_when_active: raw.only_push_when_active,
+        chat_apps: sanitize_setting_list(&raw.chat_apps, 80),
+        blocked_apps: sanitize_setting_list(&raw.blocked_apps, 80),
+        blocked_titles: sanitize_setting_list(&raw.blocked_titles, 200),
     }
 }
 
@@ -1037,11 +1374,13 @@ impl BridgeInner {
         hostname: String,
         publish: PublishFn,
         observe_activity: ActivityFn,
+        is_active: ActiveFn,
         activity_period: Duration,
         discovery_port: u16,
     ) -> Arc<Self> {
         let config = load_config(config_store.as_ref());
         let devices = load_devices(&db);
+        let threads = load_threads(&db);
         let inner = Arc::new(Self {
             config: RwLock::new(config),
             config_store,
@@ -1049,6 +1388,9 @@ impl BridgeInner {
             db,
             publish,
             observe_activity,
+            is_active,
+            threads: Mutex::new(threads),
+            pending: Mutex::new(VecDeque::new()),
             commands: Mutex::new(VecDeque::new()),
             command_cond: Condvar::new(),
             devices: Mutex::new(devices),
@@ -1062,6 +1404,7 @@ impl BridgeInner {
             activity_period,
         });
         start_discovery_responder(&inner, discovery_port);
+        start_pending_flusher(&inner);
         inner
     }
 
@@ -1070,6 +1413,7 @@ impl BridgeInner {
         config_store: Arc<dyn MobileConfigStore>,
         publish: PublishFn,
         observe_activity: ActivityFn,
+        is_active: ActiveFn,
     ) -> Arc<Self> {
         let inner = Self::build(
             db,
@@ -1077,6 +1421,7 @@ impl BridgeInner {
             local_hostname(),
             publish,
             observe_activity,
+            is_active,
             ACTIVITY_TICK_PERIOD,
             MOBILE_DISCOVERY_PORT,
         );
@@ -1099,6 +1444,11 @@ impl BridgeInner {
             port: MOBILE_BRIDGE_DEFAULT_PORT,
             token: String::new(),
             desktop_name: String::new(),
+            card_duration_sec: DEFAULT_CARD_DURATION_SEC,
+            only_push_when_active: false,
+            chat_apps: default_chat_apps(),
+            blocked_apps: Vec::new(),
+            blocked_titles: Vec::new(),
         });
         let name = effective_desktop_name(&config.desktop_name, &self.hostname);
         let addresses = local_ipv4_addresses();
@@ -1144,6 +1494,11 @@ impl BridgeInner {
             links,
             devices,
             stats,
+            card_duration_sec: config.card_duration_sec,
+            only_push_when_active: config.only_push_when_active,
+            chat_apps: config.chat_apps,
+            blocked_apps: config.blocked_apps,
+            blocked_titles: config.blocked_titles,
         }
     }
 
@@ -1269,76 +1624,170 @@ impl BridgeInner {
                 };
                 save_devices(&self.db, &snapshot);
 
-                let replyable = can_reply || !sms_sender.is_empty();
+                let config = match self.config.read() {
+                    Ok(guard) => guard.clone(),
+                    Err(_) => return,
+                };
+                if is_blocked_notification(
+                    &app_name,
+                    &package_name,
+                    &title,
+                    &config.blocked_apps,
+                    &config.blocked_titles,
+                ) {
+                    log_info!(
+                        "mobile-bridge",
+                        "notification blocked: device={} app={}",
+                        device_id,
+                        app_name
+                    );
+                    return;
+                }
+
+                let otp = extract_otp(&title, &body);
+                let is_chat = otp.is_none() && is_chat_app(&app_name, &package_name, &config.chat_apps);
+                let raw_replyable = can_reply || !sms_sender.is_empty();
                 let reply_channel = if sms_sender.is_empty() { "notification" } else { "sms" };
-                let auto_hide_ms = if replyable { 0 } else { 8000 };
-                let payload = json!({
-                    "device_id": device_id,
-                    "device_name": device_name,
-                    "package_name": package_name,
-                    "app_name": app_name,
-                    "title": title,
-                    "body": body,
-                    "posted_at": posted_at,
-                    "can_reply": can_reply,
-                    "replyable": replyable,
-                    "reply_key": reply_key,
-                    "reply_channel": reply_channel,
-                    "reply_to": sms_sender,
-                    "auto_hide_ms": auto_hide_ms,
-                });
-                let dedupe_suffix = if id.is_empty() {
-                    format!("{posted_at}-{title}")
+                let duration_sec = config.card_duration_sec;
+
+                let make_target = |replyable: bool| -> Option<ReplyTarget> {
+                    if !replyable {
+                        return None;
+                    }
+                    Some(ReplyTarget {
+                        device_id: device_id.clone(),
+                        channel: reply_channel.to_string(),
+                        reply_key: if reply_key.is_empty() {
+                            None
+                        } else {
+                            Some(reply_key.clone())
+                        },
+                        to: if sms_sender.is_empty() {
+                            None
+                        } else {
+                            Some(sms_sender.clone())
+                        },
+                    })
+                };
+
+                let (toast, replyable, reply_target) = if is_chat {
+                    let message_at = chat_message_timestamp(posted_at, at);
+                    let (thread_key, messages, total, has_more) = self.append_chat_message(
+                        &device_id,
+                        &package_name,
+                        &app_name,
+                        &title,
+                        &id,
+                        &body,
+                        message_at,
+                    );
+                    let replyable = raw_replyable;
+                    let (sticky, auto_hide_ms) = card_timing(replyable, duration_sec);
+                    let payload = json!({
+                        "device_id": device_id,
+                        "device_name": device_name,
+                        "package_name": package_name,
+                        "app_name": app_name,
+                        "title": title,
+                        "body": body,
+                        "posted_at": posted_at,
+                        "can_reply": can_reply,
+                        "replyable": replyable,
+                        "reply_key": reply_key,
+                        "reply_channel": reply_channel,
+                        "reply_to": sms_sender,
+                        "auto_hide_ms": auto_hide_ms,
+                        "card_duration_sec": duration_sec,
+                        "notice_kind": "chat",
+                        "thread_key": thread_key,
+                        "messages": messages,
+                        "thread_count": total,
+                        "has_more": has_more,
+                        "message_id": id,
+                    });
+                    let toast = OutgoingToast {
+                        event_type: "mobile.notification".into(),
+                        kind: "mobile".into(),
+                        title: title.clone(),
+                        body: body.clone(),
+                        level: EventLevel::Info,
+                        sticky,
+                        payload,
+                        dedupe_key: Some(thread_key),
+                    };
+                    let target = make_target(replyable);
+                    (toast, replyable, target)
                 } else {
-                    id.clone()
-                };
-                let toast = OutgoingToast {
-                    event_type: "mobile.notification".into(),
-                    kind: "mobile".into(),
-                    title: title.clone(),
-                    body: body.clone(),
-                    level: EventLevel::Info,
-                    sticky: replyable,
-                    payload,
-                    dedupe_key: Some(format!("mobile:{device_id}:{dedupe_suffix}")),
-                };
-                let title_len = title.chars().count();
-                match (self.publish)(toast) {
-                    Ok(event_id) => {
-                        if replyable {
-                            self.remember_reply_target(
-                                event_id,
-                                ReplyTarget {
-                                    device_id: device_id.clone(),
-                                    channel: reply_channel.to_string(),
-                                    reply_key: if reply_key.is_empty() {
-                                        None
-                                    } else {
-                                        Some(reply_key)
-                                    },
-                                    to: if sms_sender.is_empty() {
-                                        None
-                                    } else {
-                                        Some(sms_sender)
-                                    },
-                                },
-                            );
-                        }
-                        if let Ok(mut stats) = self.stats.lock() {
-                            stats.notifications += 1;
-                        }
-                        log_info!(
-                            "mobile-bridge",
-                            "notification forwarded: device={} app={} title_len={} replyable={}",
-                            device_id,
-                            app_name,
-                            title_len,
-                            replyable
-                        );
+                    let (replyable, notice_kind) = match otp.as_ref() {
+                        Some(_) => (false, "otp"),
+                        None => (raw_replyable, "normal"),
+                    };
+                    let (sticky, auto_hide_ms) = card_timing(replyable, duration_sec);
+                    let mut payload = json!({
+                        "device_id": device_id,
+                        "device_name": device_name,
+                        "package_name": package_name,
+                        "app_name": app_name,
+                        "title": title,
+                        "body": body,
+                        "posted_at": posted_at,
+                        "can_reply": can_reply,
+                        "replyable": replyable,
+                        "reply_key": reply_key,
+                        "reply_channel": reply_channel,
+                        "reply_to": sms_sender,
+                        "auto_hide_ms": auto_hide_ms,
+                        "card_duration_sec": duration_sec,
+                        "notice_kind": notice_kind,
+                    });
+                    if let Some(code) = otp.as_ref() {
+                        payload["otp"] = json!(code);
                     }
-                    Err(error) => {
-                        log_warn!("mobile-bridge", "publish notification failed: {}", error);
+                    let dedupe_suffix = if id.is_empty() {
+                        format!("{posted_at}-{title}")
+                    } else {
+                        id.clone()
+                    };
+                    let toast = OutgoingToast {
+                        event_type: "mobile.notification".into(),
+                        kind: "mobile".into(),
+                        title: title.clone(),
+                        body: body.clone(),
+                        level: EventLevel::Info,
+                        sticky,
+                        payload,
+                        dedupe_key: Some(format!("mobile:{device_id}:{dedupe_suffix}")),
+                    };
+                    let target = make_target(replyable);
+                    (toast, replyable, target)
+                };
+
+                let mut pending = PendingToast {
+                    toast,
+                    reply_target,
+                    device_id: device_id.clone(),
+                    app_name: app_name.clone(),
+                    title_len: title.chars().count(),
+                    replyable,
+                };
+                if config.only_push_when_active && !(self.is_active)() {
+                    if let Some(object) = pending.toast.payload.as_object_mut() {
+                        object.insert("deferred".into(), json!(true));
                     }
+                    if let Ok(mut queue) = self.pending.lock() {
+                        queue.push_back(pending);
+                        while queue.len() > MAX_COMMAND_QUEUE {
+                            queue.pop_front();
+                        }
+                    }
+                    log_info!(
+                        "mobile-bridge",
+                        "notification deferred until active: device={} app={}",
+                        device_id,
+                        app_name
+                    );
+                } else {
+                    self.deliver_pending(pending);
                 }
             }
             NormalizedEvent::ReplyResult {
@@ -1489,7 +1938,251 @@ impl BridgeInner {
             port: config.port,
             token: config.token,
             desktop_name: config.desktop_name,
+            card_duration_sec: config.card_duration_sec,
+            only_push_when_active: config.only_push_when_active,
+            chat_apps: config.chat_apps,
+            blocked_apps: config.blocked_apps,
+            blocked_titles: config.blocked_titles,
         })
+    }
+
+    fn append_chat_message(
+        &self,
+        device_id: &str,
+        package_name: &str,
+        app_name: &str,
+        title: &str,
+        id: &str,
+        text: &str,
+        at: i64,
+    ) -> (String, Vec<ChatMessage>, usize, bool) {
+        let key = chat_thread_key(device_id, package_name, title);
+        let snapshot = {
+            let Ok(mut map) = self.threads.lock() else {
+                return (key, Vec::new(), 0, false);
+            };
+            let thread = map.entry(key.clone()).or_insert_with(|| ChatThread {
+                key: key.clone(),
+                device_id: device_id.to_string(),
+                package_name: package_name.to_string(),
+                app_name: app_name.to_string(),
+                title: title.to_string(),
+                messages: Vec::new(),
+                updated_at: at,
+            });
+            thread.package_name = package_name.to_string();
+            thread.app_name = app_name.to_string();
+            thread.title = title.to_string();
+            let message_id = if id.trim().is_empty() {
+                format!("{at}-{}", thread.messages.len() + 1)
+            } else {
+                id.trim().chars().take(80).collect()
+            };
+            if let Some(existing) = thread.messages.iter_mut().find(|msg| msg.id == message_id) {
+                existing.text = text.to_string();
+                existing.at = at;
+            } else {
+                thread.messages.push(ChatMessage {
+                    id: message_id,
+                    text: text.to_string(),
+                    at,
+                });
+            }
+            if thread.messages.len() > MAX_THREAD_MESSAGES {
+                let drop_count = thread.messages.len() - MAX_THREAD_MESSAGES;
+                thread.messages.drain(0..drop_count);
+            }
+            thread.updated_at = at;
+            while map.len() > MAX_CHAT_THREADS {
+                let oldest = map
+                    .iter()
+                    .filter(|(candidate, _)| candidate.as_str() != key.as_str())
+                    .min_by_key(|(_, thread)| thread.updated_at)
+                    .map(|(candidate, _)| candidate.clone());
+                if let Some(oldest) = oldest {
+                    map.remove(&oldest);
+                } else {
+                    break;
+                }
+            }
+            map.clone()
+        };
+        save_threads(&self.db, &snapshot);
+        let Some(thread) = snapshot.get(&key) else {
+            return (key, Vec::new(), 0, false);
+        };
+        let total = thread.messages.len();
+        let start = total.saturating_sub(THREAD_PAGE_SIZE);
+        let messages = thread.messages[start..].to_vec();
+        (key, messages, total, start > 0)
+    }
+
+    pub fn get_thread_messages(
+        &self,
+        thread_key: &str,
+        before_id: &str,
+        limit: usize,
+    ) -> ThreadMessagesPage {
+        let limit = limit.clamp(1, 100);
+        let Ok(map) = self.threads.lock() else {
+            return ThreadMessagesPage {
+                messages: Vec::new(),
+                has_more: false,
+            };
+        };
+        let Some(thread) = map.get(thread_key) else {
+            return ThreadMessagesPage {
+                messages: Vec::new(),
+                has_more: false,
+            };
+        };
+        let end = if before_id.trim().is_empty() {
+            thread.messages.len()
+        } else {
+            match thread.messages.iter().position(|msg| msg.id == before_id) {
+                Some(index) => index,
+                None => {
+                    return ThreadMessagesPage {
+                        messages: Vec::new(),
+                        has_more: false,
+                    }
+                }
+            }
+        };
+        let start = end.saturating_sub(limit);
+        ThreadMessagesPage {
+            messages: thread.messages[start..end].to_vec(),
+            has_more: start > 0,
+        }
+    }
+
+    pub fn clear_chat_history(&self) -> Result<(), String> {
+        if let Ok(mut map) = self.threads.lock() {
+            map.clear();
+        }
+        self.db
+            .set_setting(THREADS_SETTING_KEY, "{\"threads\":[]}")
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn update_notification_settings(
+        &self,
+        settings: MobileNotificationSettings,
+    ) -> Result<MobileBridgeStatus, String> {
+        let chat_apps = sanitize_setting_list(&settings.chat_apps, 80);
+        let blocked_apps = sanitize_setting_list(&settings.blocked_apps, 80);
+        let blocked_titles = sanitize_setting_list(&settings.blocked_titles, 200);
+        let flush_now = {
+            let mut config = self.config.write().map_err(|e| e.to_string())?;
+            config.card_duration_sec = sanitize_card_duration(settings.card_duration_sec);
+            config.only_push_when_active = settings.only_push_when_active;
+            config.chat_apps = chat_apps;
+            config.blocked_apps = blocked_apps;
+            config.blocked_titles = blocked_titles;
+            !config.only_push_when_active
+        };
+        self.persist_config()?;
+        if flush_now {
+            self.try_flush_pending();
+        }
+        Ok(self.status())
+    }
+
+    pub fn block_app(&self, app_name: &str, package_name: &str) -> Result<MobileBridgeStatus, String> {
+        let raw = if app_name.trim().is_empty() {
+            package_name
+        } else {
+            app_name
+        };
+        let value: String = raw.trim().chars().take(80).collect();
+        if value.is_empty() {
+            return Err("应用名为空".into());
+        }
+        {
+            let mut config = self.config.write().map_err(|e| e.to_string())?;
+            let lower = value.to_lowercase();
+            if !config
+                .blocked_apps
+                .iter()
+                .any(|item| item.to_lowercase() == lower)
+            {
+                if config.blocked_apps.len() >= MAX_SETTING_LIST {
+                    return Err("屏蔽列表已满".into());
+                }
+                config.blocked_apps.push(value);
+            }
+        }
+        self.persist_config()?;
+        Ok(self.status())
+    }
+
+    pub fn block_title(&self, title: &str) -> Result<MobileBridgeStatus, String> {
+        let value: String = title.trim().chars().take(200).collect();
+        if value.is_empty() {
+            return Err("标题为空".into());
+        }
+        {
+            let mut config = self.config.write().map_err(|e| e.to_string())?;
+            let lower = value.to_lowercase();
+            if !config
+                .blocked_titles
+                .iter()
+                .any(|item| item.to_lowercase() == lower)
+            {
+                if config.blocked_titles.len() >= MAX_SETTING_LIST {
+                    return Err("屏蔽列表已满".into());
+                }
+                config.blocked_titles.push(value);
+            }
+        }
+        self.persist_config()?;
+        Ok(self.status())
+    }
+
+    fn deliver_pending(&self, item: PendingToast) {
+        let title_len = item.title_len;
+        let device_id = item.device_id.clone();
+        let app_name = item.app_name.clone();
+        let replyable = item.replyable;
+        match (self.publish)(item.toast) {
+            Ok(event_id) => {
+                if let Some(target) = item.reply_target {
+                    self.remember_reply_target(event_id, target);
+                }
+                if let Ok(mut stats) = self.stats.lock() {
+                    stats.notifications += 1;
+                }
+                log_info!(
+                    "mobile-bridge",
+                    "notification forwarded: device={} app={} title_len={} replyable={}",
+                    device_id,
+                    app_name,
+                    title_len,
+                    replyable
+                );
+            }
+            Err(error) => log_warn!("mobile-bridge", "publish notification failed: {}", error),
+        }
+    }
+
+    fn try_flush_pending(&self) {
+        let config = match self.config.read() {
+            Ok(guard) => guard.clone(),
+            Err(_) => return,
+        };
+        if !config.enabled {
+            return;
+        }
+        if config.only_push_when_active && !(self.is_active)() {
+            return;
+        }
+        let items: Vec<PendingToast> = match self.pending.lock() {
+            Ok(mut queue) => queue.drain(..).collect(),
+            Err(_) => return,
+        };
+        for item in items {
+            self.deliver_pending(item);
+        }
     }
 
     pub fn update_config(
@@ -1822,6 +2515,12 @@ impl BridgeInner {
     }
 
     pub fn send_test(&self) -> Result<(), String> {
+        let duration_sec = self
+            .config
+            .read()
+            .map(|c| c.card_duration_sec)
+            .unwrap_or(DEFAULT_CARD_DURATION_SEC);
+        let (sticky, auto_hide_ms) = card_timing(false, duration_sec);
         let title = "测试通知";
         let body = "Catrace Link 已就绪：手机上的通知会这样弹到电脑上。";
         let toast = OutgoingToast {
@@ -1830,9 +2529,10 @@ impl BridgeInner {
             title: title.into(),
             body: body.into(),
             level: EventLevel::Info,
-            sticky: false,
+            sticky,
             payload: json!({
                 "mode": "test",
+                "notice_kind": "normal",
                 "device_id": "test-device",
                 "device_name": "测试手机",
                 "package_name": "com.android.mms",
@@ -1842,7 +2542,8 @@ impl BridgeInner {
                 "can_reply": false,
                 "replyable": false,
                 "test": true,
-                "auto_hide_ms": 8000,
+                "card_duration_sec": duration_sec,
+                "auto_hide_ms": auto_hide_ms,
             }),
             dedupe_key: Some(format!("mobile:test:{}", now_ms())),
         };
@@ -1850,6 +2551,25 @@ impl BridgeInner {
             .map(|_| ())
             .map_err(|e| format!("发布测试通知失败：{e}"))
     }
+}
+
+fn start_pending_flusher(inner: &Arc<BridgeInner>) {
+    let weak = Arc::downgrade(inner);
+    thread::spawn(move || loop {
+        thread::sleep(PENDING_FLUSH_INTERVAL);
+        let Some(inner) = weak.upgrade() else {
+            break;
+        };
+        let has_pending = inner
+            .pending
+            .lock()
+            .map(|queue| !queue.is_empty())
+            .unwrap_or(false);
+        if !has_pending {
+            continue;
+        }
+        inner.try_flush_pending();
+    });
 }
 
 fn start_activity_ticker(inner: &Arc<BridgeInner>) {
@@ -2133,6 +2853,50 @@ pub fn update_mobile_bridge_config(
 }
 
 #[tauri::command]
+pub fn update_mobile_notification_settings(
+    state: State<'_, Arc<BridgeInner>>,
+    settings: MobileNotificationSettings,
+) -> Result<MobileBridgeStatus, String> {
+    state.inner().update_notification_settings(settings)
+}
+
+#[tauri::command]
+pub fn block_mobile_app(
+    state: State<'_, Arc<BridgeInner>>,
+    app_name: String,
+    package_name: String,
+) -> Result<MobileBridgeStatus, String> {
+    state.inner().block_app(&app_name, &package_name)
+}
+
+#[tauri::command]
+pub fn block_mobile_title(
+    state: State<'_, Arc<BridgeInner>>,
+    title: String,
+) -> Result<MobileBridgeStatus, String> {
+    state.inner().block_title(&title)
+}
+
+#[tauri::command]
+pub fn clear_mobile_chat_history(state: State<'_, Arc<BridgeInner>>) -> Result<(), String> {
+    state.inner().clear_chat_history()
+}
+
+#[tauri::command]
+pub fn get_mobile_thread_messages(
+    state: State<'_, Arc<BridgeInner>>,
+    thread_key: String,
+    before_id: Option<String>,
+    limit: Option<usize>,
+) -> ThreadMessagesPage {
+    state.inner().get_thread_messages(
+        &thread_key,
+        before_id.as_deref().unwrap_or(""),
+        limit.unwrap_or(THREAD_PAGE_SIZE),
+    )
+}
+
+#[tauri::command]
 pub fn rotate_mobile_bridge_token(
     state: State<'_, Arc<BridgeInner>>,
 ) -> Result<MobileBridgeStatus, String> {
@@ -2209,7 +2973,8 @@ pub fn bus_publisher(bus: EventBus) -> PublishFn {
             correlation_id: None,
             dedupe_key: toast.dedupe_key,
         };
-        bus.publish(event).map(|published| published.id)
+        bus.upsert_by_dedupe_key(event)
+            .map(|published| published.id)
     })
 }
 
@@ -2309,6 +3074,7 @@ mod tests {
         discovery_port: u16,
         published: Arc<Mutex<Vec<OutgoingToast>>>,
         activity: Arc<AtomicU64>,
+        active_on: Arc<AtomicBool>,
     }
 
     impl Drop for TestBridge {
@@ -2320,6 +3086,19 @@ mod tests {
 
     fn start_test_bridge(period: Duration) -> TestBridge {
         start_test_bridge_with(None, period, false)
+    }
+
+    fn wait_until(mut predicate: impl FnMut() -> bool, timeout_ms: u64) -> bool {
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        loop {
+            if predicate() {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
     }
 
     fn ensure_logging() {
@@ -2342,11 +3121,14 @@ mod tests {
             port: MOBILE_BRIDGE_DEFAULT_PORT,
             token: token.unwrap_or("test-token").to_string(),
             desktop_name: String::new(),
+            ..Default::default()
         }));
         let published = Arc::new(Mutex::new(Vec::new()));
         let published_sink = published.clone();
         let activity = Arc::new(AtomicU64::new(0));
         let activity_sink = activity.clone();
+        let active_on = Arc::new(AtomicBool::new(false));
+        let active_flag = active_on.clone();
         let udp_probe = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind udp probe");
         let discovery_port = udp_probe.local_addr().unwrap().port();
         drop(udp_probe);
@@ -2362,6 +3144,7 @@ mod tests {
             Arc::new(move || {
                 activity_sink.fetch_add(1, Ordering::SeqCst);
             }),
+            Arc::new(move || active_flag.load(Ordering::SeqCst)),
             period,
             discovery_port,
         );
@@ -2390,6 +3173,7 @@ mod tests {
             discovery_port,
             published,
             activity,
+            active_on,
         }
     }
 
@@ -2708,7 +3492,7 @@ mod tests {
         let toast = bridge.published.lock().unwrap().last().cloned().unwrap();
         assert!(!toast.sticky);
         assert_eq!(toast.payload["replyable"], false);
-        assert_eq!(toast.payload["auto_hide_ms"], 8000);
+        assert_eq!(toast.payload["auto_hide_ms"], 10000);
     }
 
     #[test]
@@ -2968,4 +3752,211 @@ mod tests {
         let after_reject = get_request(port, "/v1/pair/invite?deviceId=dev-phone", None);
         assert!(after_reject.1.contains("\"invite\":null"));
     }
+
+    #[test]
+    fn otp_extraction_detects_keywords_and_rejects_noise() {
+        assert_eq!(
+            extract_otp("银行", "您的验证码是123456，5分钟内有效").as_deref(),
+            Some("123456")
+        );
+        assert_eq!(extract_otp("验证码", "验证码 123 456").as_deref(), Some("123456"));
+        assert_eq!(
+            extract_otp("OTP verification", "Your code: 4821").as_deref(),
+            Some("4821")
+        );
+        assert_eq!(
+            extract_otp("登录", "动态码：１２３４").as_deref(),
+            Some("1234")
+        );
+        assert_eq!(extract_otp("订单", "订单号 20261229 已发货"), None);
+        assert_eq!(extract_otp("验证码", "验证码 123"), None);
+        assert_eq!(extract_otp("验证码", "验证码 123456789"), None);
+    }
+
+    #[test]
+    fn notification_settings_shape_cards_filter_and_defer_until_active() {
+        let bridge = start_test_bridge(Duration::from_secs(30));
+        let port = bridge.port;
+        let updated = bridge
+            .inner
+            .update_notification_settings(MobileNotificationSettings {
+                card_duration_sec: 3,
+                only_push_when_active: false,
+                chat_apps: vec!["微信".into(), "QQ".into()],
+                blocked_apps: vec!["新闻".into()],
+                blocked_titles: vec!["广告".into()],
+            })
+            .unwrap();
+        assert_eq!(updated.card_duration_sec, 3);
+        assert_eq!(updated.blocked_apps, vec!["新闻".to_string()]);
+        let persisted = bridge.store.snapshot();
+        assert_eq!(persisted.card_duration_sec, 3);
+        assert_eq!(persisted.blocked_titles, vec!["广告".to_string()]);
+
+        let count = || bridge.published.lock().unwrap().len();
+        let post = |body: &str| {
+            post_json(port, "/v1/mobile/events", "test-token", body)
+        };
+
+        let before = count();
+        let (status, _) = post(
+            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.news","appName":"新闻","title":"今日头条","body":"内容","canReply":false,"replyKey":""}"#,
+        );
+        assert_eq!(status, 200);
+        assert_eq!(count(), before, "blocked app is dropped");
+
+        let (status, _) = post(
+            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.mail","appName":"邮件","title":"限时广告 促销","body":"内容","canReply":false,"replyKey":""}"#,
+        );
+        assert_eq!(status, 200);
+        assert_eq!(count(), before, "blocked title substring is dropped");
+
+        let (status, _) = post(
+            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.cal","appName":"日历","title":"会议","body":"下午三点","canReply":false,"replyKey":""}"#,
+        );
+        assert_eq!(status, 200);
+        let toast = bridge.published.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(toast.payload["auto_hide_ms"], 3000);
+        assert_eq!(toast.payload["card_duration_sec"], 3);
+        assert_eq!(toast.payload["notice_kind"], "normal");
+        assert!(!toast.sticky);
+
+        let (status, _) = post(
+            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.android.mms","appName":"信息","title":"95588","body":"您的验证码是 654321","canReply":false,"replyKey":""}"#,
+        );
+        assert_eq!(status, 200);
+        let otp = bridge.published.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(otp.payload["notice_kind"], "otp");
+        assert_eq!(otp.payload["otp"], "654321");
+        assert_eq!(otp.payload["replyable"], false);
+        assert!(!otp.sticky);
+        assert_eq!(otp.payload["auto_hide_ms"], 3000);
+
+        // Only-while-active: notifications wait in memory until the desktop becomes active.
+        let deferred = bridge
+            .inner
+            .update_notification_settings(MobileNotificationSettings {
+                card_duration_sec: 3,
+                only_push_when_active: true,
+                chat_apps: vec!["微信".into()],
+                blocked_apps: vec!["新闻".into()],
+                blocked_titles: vec!["广告".into()],
+            })
+            .unwrap();
+        assert!(deferred.only_push_when_active);
+        let before = count();
+        let (status, _) = post(
+            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.cal","appName":"日历","title":"待办","body":"记得喝水","canReply":false,"replyKey":""}"#,
+        );
+        assert_eq!(status, 200);
+        std::thread::sleep(Duration::from_millis(420));
+        assert_eq!(count(), before, "inactive desktop keeps notification queued");
+        bridge.active_on.store(true, Ordering::SeqCst);
+        assert!(
+            wait_until(|| count() == before + 1, 1500),
+            "becoming active flushes queued notification"
+        );
+        assert_eq!(
+            bridge.published.lock().unwrap().last().unwrap().title,
+            "待办"
+        );
+
+        bridge.active_on.store(false, Ordering::SeqCst);
+        let (status, _) = post(
+            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.cal","appName":"日历","title":"离线消息","body":"稍后看","canReply":false,"replyKey":""}"#,
+        );
+        assert_eq!(status, 200);
+        assert_eq!(count(), before + 1);
+        bridge
+            .inner
+            .update_notification_settings(MobileNotificationSettings {
+                card_duration_sec: 3,
+                only_push_when_active: false,
+                chat_apps: vec!["微信".into()],
+                blocked_apps: vec!["新闻".into()],
+                blocked_titles: vec!["广告".into()],
+            })
+            .unwrap();
+        assert_eq!(count(), before + 2, "turning off active-only flushes immediately");
+
+        let status = bridge.inner.block_app("测试应用", "com.test.app").unwrap();
+        assert!(status.blocked_apps.iter().any(|item| item == "测试应用"));
+        let status = bridge.inner.block_title("某标题").unwrap();
+        assert!(status.blocked_titles.iter().any(|item| item == "某标题"));
+    }
+
+    #[test]
+    fn chat_notifications_merge_into_thread_with_history_and_clear() {
+        let bridge = start_test_bridge(Duration::from_secs(30));
+        let port = bridge.port;
+        let post = |body: &str| post_json(port, "/v1/mobile/events", "test-token", body);
+
+        let (status, _) = post(
+            r#"{"type":"notification","deviceId":"dev-1","deviceName":"Pixel 6","id":"m1","packageName":"com.tencent.mm","appName":"微信","title":"张三","body":"在吗","postedAt":1000,"canReply":true,"replyKey":"k1"}"#,
+        );
+        assert_eq!(status, 200);
+        let first = bridge.published.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(first.payload["notice_kind"], "chat");
+        assert_eq!(first.payload["messages"].as_array().unwrap().len(), 1);
+        assert!(first.sticky, "replyable chat stays open for reply");
+        let key = first.dedupe_key.clone().unwrap();
+        assert_eq!(key, "mobile:thread:dev-1:com.tencent.mm:张三");
+
+        let (status, _) = post(
+            r#"{"type":"notification","deviceId":"dev-1","deviceName":"Pixel 6","id":"m2","packageName":"com.tencent.mm","appName":"微信","title":"张三","body":"晚上吃啥","postedAt":2000,"canReply":true,"replyKey":"k2"}"#,
+        );
+        assert_eq!(status, 200);
+        let second = bridge.published.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(second.dedupe_key.as_deref(), Some(key.as_str()));
+        assert_eq!(second.payload["thread_key"], key);
+        assert_eq!(second.payload["thread_count"], 2);
+        let messages = second.payload["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[1]["text"], "晚上吃啥");
+
+        let page = bridge.inner.get_thread_messages(&key, "", 1);
+        assert_eq!(page.messages.len(), 1);
+        assert!(page.has_more);
+        assert_eq!(page.messages[0].text, "晚上吃啥");
+        let older = bridge
+            .inner
+            .get_thread_messages(&key, &page.messages[0].id, 10);
+        assert_eq!(older.messages.len(), 1);
+        assert_eq!(older.messages[0].text, "在吗");
+        assert!(!older.has_more);
+        let missing = bridge.inner.get_thread_messages(&key, "missing", 10);
+        assert!(missing.messages.is_empty());
+
+        bridge.inner.clear_chat_history().unwrap();
+        assert!(bridge
+            .inner
+            .get_thread_messages(&key, "", 10)
+            .messages
+            .is_empty());
+        let (status, _) = post(
+            r#"{"type":"notification","deviceId":"dev-1","deviceName":"Pixel 6","id":"m3","packageName":"com.tencent.mm","appName":"微信","title":"张三","body":"新会话","postedAt":3000,"canReply":false,"replyKey":""}"#,
+        );
+        assert_eq!(status, 200);
+        let third = bridge.published.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(third.payload["thread_count"], 1);
+        assert!(!third.sticky);
+        assert_eq!(third.payload["auto_hide_ms"], 10000);
+    }
+
+    #[test]
+    fn thread_history_survives_reload_from_sqlite() {
+        let bridge = start_test_bridge(Duration::from_secs(30));
+        let port = bridge.port;
+        let (status, _) = post_json(
+            port,
+            "/v1/mobile/events",
+            "test-token",
+            r#"{"type":"notification","deviceId":"dev-1","id":"m1","packageName":"com.tencent.mm","appName":"微信","title":"李四","body":"你好","postedAt":5000,"canReply":false,"replyKey":""}"#,
+        );
+        assert_eq!(status, 200);
+        let key = "mobile:thread:dev-1:com.tencent.mm:李四";
+        let reloaded = load_threads(&bridge.inner.db);
+        assert_eq!(reloaded.get(key).unwrap().messages[0].text, "你好");
+    }
+
 }
