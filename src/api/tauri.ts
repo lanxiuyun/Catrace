@@ -557,6 +557,10 @@ export async function rotateMobileBridgeToken(): Promise<MobileBridgeStatus> {
   return invoke('rotate_mobile_bridge_token')
 }
 
+export async function removeMobileDevice(deviceId: string): Promise<MobileBridgeStatus> {
+  return invoke('remove_mobile_device', { deviceId })
+}
+
 export async function sendMobileBridgeTest(): Promise<void> {
   return invoke('send_mobile_bridge_test')
 }

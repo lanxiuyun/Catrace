@@ -9,7 +9,7 @@
 - 入口：**功能插件 → Catrace Link**（内置插件列表项，`PluginCenter` 通过 `builtins` 数组同时承载久坐提醒与 Catrace Link）。详情页由 `src/app/pages/plugins/MobileSettings.tsx` 渲染，使用宿主 `SettingsCard` / `SettingsCardRow`。系统设置页不包含 Catrace Link 卡片。
 - 启停：插件中心开关调用 `set_mobile_bridge_enabled`，持久化 `plugin_config:mobile.enabled`（默认 `true`）。关闭时停止监听、清除手机屏幕状态并停活跃上报；重新打开时按当前端口重新监听。
 - 设置页内容：对齐 SmsForwarder 通知插件的卡片体验，去掉 Webhook 式配对教程与常驻大表单。
-  - 设备：服务状态/刷新、附近设备搜索与发起配对、已配对设备（在线/屏幕亮灭/最近时间、通知与回复计数）、测试通知。设置页每 2 秒轮询状态，手机确认邀请后自动清掉等待提示并刷新设备列表；邀请 120 秒过期也会自动提示。
+  - 设备：服务状态/刷新、附近设备搜索与发起配对、已配对设备（在线/屏幕亮灭/最近时间）、测试通知。设置页每 2 秒轮询状态，手机确认邀请后自动清掉等待提示并刷新设备列表；邀请 120 秒过期也会自动提示。
   - 通知规则：卡片停留时间（秒，0=不自动关）、仅活跃时提醒、屏蔽的应用、屏蔽的标题、聊天小窗应用、清空聊天记录。
   - 测试：弹测试卡（插件停用时禁用）。
   - 高级（常驻显示）：电脑名称、监听端口与保存、配对令牌显示/复制/重新生成、按本机 IPv4 生成的配对链接与复制兜底。
@@ -26,7 +26,7 @@
   - 屏蔽过滤：发布前按 `blocked_apps`（应用名/包名，忽略大小写）与 `blocked_titles`（标题包含关键词）丢弃通知；卡片底部提供「屏蔽此应用」「屏蔽这个标题」动作，调用 `block_mobile_app` / `block_mobile_title` 持久化并关闭当前卡片（测试卡不显示）。
   - 仅活跃时提醒：`only_push_when_active=true` 且宿主当前不活跃时，通知进入内存队列（不发布卡片）；后台 flusher 每 300ms 及设置保存时检查，电脑变为活跃（`ActivityState.active_seconds > 0` 或屏幕明确活跃）或关闭该选项后按序补推。
 - 活跃：手机 `presence` 的 `screenOn=true` 立即记一次来源观测；只要有设备亮屏且插件启用，后台 ticker 每 30 秒再报一次，跨分钟不漏；全部熄屏、插件停用或禁用即停（不把离线当休息）。来源写为 `plugin.mobile.phone`，复用 `activity.rs` 的 `plugin.*` 正向证据融合规则。
-- 设备快照（id/name/最近时间）存 SQLite settings `mobile_devices`；屏幕状态只在内存，宿主重启或插件重开后显示未知直到手机下一次 `presence`。
+- 设备快照（id/name/最近时间）存 SQLite settings `mobile_devices`；屏幕状态只在内存，宿主重启或插件重开后显示未知直到手机下一次 `presence`。设备以 `deviceId` 为唯一键，不按显示名合并同名设备；设置页可为过期的旧记录提供「移除」（`remove_mobile_device`）。
 
 ## 协议（与 Android 端 docs/protocol.md 一致）
 
@@ -72,7 +72,7 @@
 
 ## 验证
 
-- `cargo test --manifest-path src-tauri/Cargo.toml --lib mobile_bridge`：17 项（在原有 13 项上新增验证码提取、通知规则/屏蔽/卡片时长/仅活跃暂存补推、聊天会话合并与历史分页/清空、线程历史 SQLite 重载）。
+- `cargo test --manifest-path src-tauri/Cargo.toml --lib mobile_bridge`：19 项（含验证码提取、通知规则/屏蔽/卡片时长/仅活跃暂存补推、聊天会话合并与历史分页/清空、线程历史 SQLite 重载、旧客户端发现应答兼容、同名不同 id 设备保留及移除记录）。
 - `pnpm test`：133 项（含 `MobileToastCard` 回复/失败/警告卡、验证码复制、聊天小窗与加载历史、屏蔽动作、`mobile` 事件路由、sticky 不自动关闭、插件页内置插件设置加载）。
 - `pnpm typecheck`、`pnpm build`、`cargo check` 通过。
 - 未做的验证：真实 Catrace 窗口里的卡片/设置页视觉与 Android 真机实连（按仓库规则未自动起 dev server）。

@@ -2298,6 +2298,18 @@ impl BridgeInner {
         save_devices(&self.db, &snapshot);
     }
 
+    pub fn remove_device(&self, device_id: &str) -> Result<MobileBridgeStatus, String> {
+        let snapshot = match self.devices.lock() {
+            Ok(mut devices) => {
+                devices.remove(device_id);
+                devices.clone()
+            }
+            Err(_) => return Err("设备列表不可用".into()),
+        };
+        save_devices(&self.db, &snapshot);
+        Ok(self.status())
+    }
+
     fn auth_material(&self) -> (String, String, u16) {
         self.config
             .read()
@@ -2936,6 +2948,14 @@ pub fn respond_mobile_pair_request(
     approve: bool,
 ) -> Result<(), String> {
     state.respond_pair_request(&request_id, approve)
+}
+
+#[tauri::command]
+pub fn remove_mobile_device(
+    state: State<'_, Arc<BridgeInner>>,
+    device_id: String,
+) -> Result<MobileBridgeStatus, String> {
+    state.inner().remove_device(&device_id)
 }
 
 #[tauri::command]
@@ -3971,6 +3991,34 @@ mod tests {
         assert_eq!(announce.service, PHONE_ANNOUNCE_SERVICE);
         assert_eq!(announce.device_id, "dev-1");
         assert_eq!(announce.device_name, "Pixel 6");
+    }
+
+    #[test]
+    fn same_name_devices_keep_unique_ids_and_can_be_removed() {
+        let bridge = start_test_bridge(Duration::from_secs(30));
+        let port = bridge.port;
+        let (status_code, _) = post_json(
+            port,
+            "/v1/mobile/events",
+            "test-token",
+            r#"{"type":"presence","deviceId":"phone-a","deviceName":"2206123SC","screenOn":true,"at":1000}"#,
+        );
+        assert_eq!(status_code, 200);
+        let (status_code, _) = post_json(
+            port,
+            "/v1/mobile/events",
+            "test-token",
+            r#"{"type":"presence","deviceId":"phone-b","deviceName":"2206123SC","screenOn":false,"at":2000}"#,
+        );
+        assert_eq!(status_code, 200);
+        let status = bridge.inner.status();
+        assert_eq!(status.devices.len(), 2, "different device ids must not merge by name");
+        assert!(status.devices.iter().any(|d| d.id == "phone-a"));
+        assert!(status.devices.iter().any(|d| d.id == "phone-b"));
+
+        let after = bridge.inner.remove_device("phone-a").unwrap();
+        assert_eq!(after.devices.len(), 1);
+        assert_eq!(after.devices[0].id, "phone-b");
     }
 
 }

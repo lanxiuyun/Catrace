@@ -474,7 +474,7 @@ export default {
       screenOff: 'Screen off',
       screenUnknown: 'Screen unknown',
       lastSeen: 'Last seen {time}',
-      stats: 'Notifications forwarded: {notifications} · Replies queued: {replies}',
+      removeDevice: 'Remove',
       testTitle: 'Test notification',
       testDesc: 'Pops up a sample card to verify the card renders correctly',
       testButton: 'Show test card',

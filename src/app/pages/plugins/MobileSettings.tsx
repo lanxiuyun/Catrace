@@ -4,6 +4,7 @@ import {
   clearMobileChatHistory,
   discoverMobilePhones,
   getMobileBridgeStatus,
+  removeMobileDevice,
   rotateMobileBridgeToken,
   sendMobilePairInvite,
   sendMobileBridgeTest,
@@ -307,6 +308,15 @@ export function MobileSettings({
     })()
   }
 
+  const removeDevice = async (deviceId: string) => {
+    try {
+      const next = await removeMobileDevice(deviceId)
+      onStatusChange(next)
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error), 'error')
+    }
+  }
+
   const clearHistory = () => {
     void (async () => {
       try {
@@ -468,18 +478,19 @@ export function MobileSettings({
                           ? t('plugins.mobile.lastSeen', { time: formatClock(device.last_seen_at) })
                           : ''}
                       </span>
+                      <Button
+                        size="sm"
+                        variant="tertiary"
+                        onClick={() => void removeDevice(device.id)}
+                      >
+                        {t('plugins.mobile.removeDevice')}
+                      </Button>
                     </div>
                   ))}
                 </div>
               ) : (
                 <p className="ct-mobile-empty">{t('plugins.mobile.devicesEmpty')}</p>
               )}
-              <p className="ct-mobile-stats">
-                {t('plugins.mobile.stats', {
-                  notifications: status?.stats?.notifications ?? 0,
-                  replies: status?.stats?.replies ?? 0,
-                })}
-              </p>
             </div>
           }
         />

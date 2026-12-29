@@ -289,7 +289,7 @@ test('mobile card replies through the backend, shows sent state, closes and keep
   const props = { event, isHovered: false, onClose: () => closed++ }
   let tree = h.render('MobileToastCard', props)
   assert.match(renderToStaticMarkup(tree), /微/)
-  assert.doesNotMatch(renderToStaticMarkup(tree), /Pixel 6/)
+  assert.match(renderToStaticMarkup(tree), /Pixel 6/)
   assert.match(renderToStaticMarkup(tree), /今晚回家吃饭吗/)
   const input = descendants(tree).find(item => item.type === 'input')
   input.props.onChange({ target: { value: ' 好的 ' } })

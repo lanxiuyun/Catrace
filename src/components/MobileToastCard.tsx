@@ -204,6 +204,15 @@ function IconClose() {
   )
 }
 
+function IconPhone() {
+  return svgIcon(
+    <>
+      <rect x="8" y="3" width="8" height="18" rx="1.8" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M10.5 17.5h3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </>,
+  )
+}
+
 function IconBan() {
   return svgIcon(
     <>
@@ -232,6 +241,7 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
   const failed = payload.mode === 'reply_failed'
   const rawAppName = String(payload.app_name || '').trim()
   const packageName = String(payload.package_name || '').trim()
+  const deviceName = String(payload.device_name || '').trim()
   const appName = rawAppName || packageName || t('mobile.card.appFallback')
   const title = String(payload.title || event.title || appName).trim()
   const sender = title || appName
@@ -612,6 +622,12 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
           <div />
         )}
         <div className="foot-right">
+          {(deviceName || appName) && (
+            <div className="dev" title={deviceName || appName}>
+              {IconPhone()}
+              <span className="dev-name">{deviceName || appName || t('mobile.card.deviceFallback')}</span>
+            </div>
+          )}
           {!failed && !isTest && (canBlockApp || canBlockTitle) && (
             <div className="foot-actions">
               {canBlockApp && blockButton('app', t('mobile.card.blockApp'), t('mobile.card.confirmBlockApp'))}
