@@ -502,7 +502,7 @@ export default {
       clearHistoryOk: 'Clear',
       clearedHistory: 'Chat history cleared',
       advancedTitle: 'Advanced',
-      advancedDesc: 'Connection, port and pairing token (usually unchanged)',
+      advancedDesc: 'Connection, port and pairing token',
       expand: 'Expand',
       collapse: 'Collapse',
     },

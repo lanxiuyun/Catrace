@@ -12,7 +12,7 @@
   - 设备：服务状态/刷新、附近设备搜索与发起配对、已配对设备（在线/屏幕亮灭/最近时间、通知与回复计数）。
   - 通知规则：卡片停留时间（秒，0=不自动关）、仅活跃时提醒、屏蔽的应用、屏蔽的标题、聊天小窗应用、清空聊天记录。
   - 测试：弹测试卡（插件停用时禁用）。
-  - 高级（默认折叠）：电脑名称、监听端口与保存、配对令牌显示/复制/重新生成、按本机 IPv4 生成的配对链接与复制兜底。
+  - 高级（常驻显示）：电脑名称、监听端口与保存、配对令牌显示/复制/重新生成、按本机 IPv4 生成的配对链接与复制兜底。
 - 配对（双向确认，无需输入配对码，请求/邀请 120 秒过期）：
   - **手机发起**：手机发现电脑后点选 → `POST /v1/pair/request {deviceId, deviceName}` 创建待确认请求；主窗全局 `MobilePairingPrompt`（挂在 `MainShell`）每秒轮询 `get_mobile_pair_requests`，弹出「手机请求配对」→ `respond_mobile_pair_request(requestId, approve)` 允许/拒绝；手机轮询 `GET /v1/pair/request/<id>` 拿 `pending/approved(token,desktopName,port)/rejected`。允许时登记设备。
   - **电脑发起**：设置页「搜索手机」调 `discover_mobile_phones`（UDP 广播 `catrace-phone-discover` 收手机应答 `catrace-mobile-app`）→ 点手机调 `send_mobile_pair_invite(deviceId, deviceName)` 存邀请；手机配对页轮询 `GET /v1/pair/invite?deviceId=`，弹出请求后 `POST /v1/pair/invite/confirm`（或 `/reject`）换令牌并登记设备。

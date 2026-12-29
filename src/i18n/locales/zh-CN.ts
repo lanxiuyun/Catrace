@@ -502,7 +502,7 @@ export default {
       clearHistoryOk: '清空',
       clearedHistory: '聊天记录已清空',
       advancedTitle: '高级',
-      advancedDesc: '连接方式、端口与配对令牌（一般不用改）',
+      advancedDesc: '端口与配对令牌',
       expand: '展开',
       collapse: '收起',
     },

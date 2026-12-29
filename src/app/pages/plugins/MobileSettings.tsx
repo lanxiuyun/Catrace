@@ -86,7 +86,6 @@ export function MobileSettings({
   const [showToken, setShowToken] = useState(false)
   const [rotateOpen, setRotateOpen] = useState(false)
   const [clearOpen, setClearOpen] = useState(false)
-  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [phones, setPhones] = useState<DiscoveredPhone[]>([])
   const [phoneScanning, setPhoneScanning] = useState(false)
   const [phoneScanDone, setPhoneScanDone] = useState(false)
@@ -315,8 +314,8 @@ export function MobileSettings({
     )
   )
 
-  const links = status?.links ?? []
   const devices = status?.devices ?? []
+  const links = status?.links ?? []
   const token = status?.token ?? ''
   const maskedToken = '\u2022'.repeat(Math.min(28, token.length || 28))
   const enabled = status?.enabled !== false
@@ -455,6 +454,20 @@ export function MobileSettings({
                 })}
               </p>
             </div>
+          }
+        />
+        <SettingsCardRow
+          title={t('plugins.mobile.testTitle')}
+          description={t('plugins.mobile.testDesc')}
+          control={
+            <Button
+              size="sm"
+              variant="tertiary"
+              isDisabled={!enabled || !running || busy === 'test'}
+              onClick={sendTest}
+            >
+              {t('plugins.mobile.testButton')}
+            </Button>
           }
         />
       </SettingsCard>
@@ -616,36 +629,7 @@ export function MobileSettings({
         />
       </SettingsCard>
 
-      <SettingsCard title={t('plugins.mobile.testSection')}>
-        <SettingsCardRow
-          title={t('plugins.mobile.testTitle')}
-          description={t('plugins.mobile.testDesc')}
-          control={
-            <Button
-              size="sm"
-              variant="tertiary"
-              isDisabled={!enabled || !running || busy === 'test'}
-              onClick={sendTest}
-            >
-              {t('plugins.mobile.testButton')}
-            </Button>
-          }
-        />
-      </SettingsCard>
-
       <SettingsCard title={t('plugins.mobile.advancedTitle')} description={t('plugins.mobile.advancedDesc')}>
-        <div className="ct-mobile-advanced-toggle-row">
-          <Button
-            size="sm"
-            variant="tertiary"
-            aria-expanded={advancedOpen}
-            onClick={() => setAdvancedOpen((value) => !value)}
-          >
-            {advancedOpen ? t('plugins.mobile.collapse') : t('plugins.mobile.expand')}
-          </Button>
-        </div>
-        {advancedOpen && (
-          <>
             <SettingsCardRow
               title={t('plugins.mobile.nameTitle')}
               description={t('plugins.mobile.nameDesc')}
@@ -713,42 +697,41 @@ export function MobileSettings({
                 </div>
               }
             />
-            <SettingsCardRow
-              stack
-              title={t('plugins.mobile.linksTitle')}
-              description={t('plugins.mobile.linksDesc')}
-              control={
-                links.length ? (
-                  <div className="ct-mobile-links">
-                    {links.map((link) => (
-                      <div key={link.ip} className="ct-mobile-link">
-                        <div className="ct-mobile-link-copy">
-                          <span className="ct-mobile-link-label">
-                            {t('plugins.mobile.linkLabel', { ip: link.ip })}
-                          </span>
-                          <code className="ct-mobile-mono">{link.uri}</code>
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="tertiary"
-                          onClick={() => void copyText(link.uri, t('plugins.mobile.copiedLink'))}
-                        >
-                          {t('plugins.mobile.copyLink')}
-                        </Button>
-                      </div>
-                    ))}
+
+        <SettingsCardRow
+          stack
+          title={t('plugins.mobile.linksTitle')}
+          description={t('plugins.mobile.linksDesc')}
+          control={
+            links.length ? (
+              <div className="ct-mobile-links">
+                {links.map((link) => (
+                  <div key={link.ip} className="ct-mobile-link">
+                    <div className="ct-mobile-link-copy">
+                      <span className="ct-mobile-link-label">
+                        {t('plugins.mobile.linkLabel', { ip: link.ip })}
+                      </span>
+                      <code className="ct-mobile-mono">{link.uri}</code>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="tertiary"
+                      onClick={() => void copyText(link.uri, t('plugins.mobile.copiedLink'))}
+                    >
+                      {t('plugins.mobile.copyLink')}
+                    </Button>
                   </div>
-                ) : (
-                  <p className="ct-mobile-empty">
-                    {running && enabled
-                      ? t('plugins.mobile.noLan')
-                      : t('plugins.mobile.notRunningHint')}
-                  </p>
-                )
-              }
-            />
-          </>
-        )}
+                ))}
+              </div>
+            ) : (
+              <p className="ct-mobile-empty">
+                {running && enabled
+                  ? t('plugins.mobile.noLan')
+                  : t('plugins.mobile.notRunningHint')}
+              </p>
+            )
+          }
+        />
       </SettingsCard>
 
       <AlertDialog.Backdrop isOpen={rotateOpen} onOpenChange={setRotateOpen}>
