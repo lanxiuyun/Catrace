@@ -57,8 +57,10 @@ export function createToastController(rootRef: ElementRef, stackRef: ElementRef,
     ++closingGeneration
     const isSdkSticky = payload.kind === 'sdk' && !!payload.sticky
     const isPluginSticky = !!payload.pluginId && !!payload.sticky
+    const isMobileSticky = payload.kind === 'mobile' && !!payload.sticky
     const special = payload.kind === 'special'
-    const sticky = payload.kind === 'update' || isSdkSticky || isPluginSticky || special
+    const sticky =
+      payload.kind === 'update' || isSdkSticky || isPluginSticky || isMobileSticky || special
     const autoHideMs = sticky ? 0 : (payload.autoHideMs ?? resolveAutoHideMs(payload.busEvent, false))
     const item: ToastItem = {
       id: nextId(), kind: payload.kind, title: payload.title || '', body: payload.body || '',
@@ -66,7 +68,7 @@ export function createToastController(rootRef: ElementRef, stackRef: ElementRef,
       remainingMs: autoHideMs, closeTimer: null, lastStartAt: 0, totalMs: autoHideMs,
       version: payload.version || '', updateBody: payload.updateBody || '', showUpdateBody: false,
       updateInstalling: false, downloadProgress: 0, downloadTotal: 0, downloadReceived: 0,
-      sticky: isSdkSticky || isPluginSticky || special, eventId: payload.eventId,
+      sticky: isSdkSticky || isPluginSticky || isMobileSticky || special, eventId: payload.eventId,
       dedupeKey: payload.dedupeKey, toastStyle: payload.toastStyle, level: payload.level,
       sdkActions: payload.sdkActions, sdkProgress: payload.sdkProgress ?? null,
       busEvent: payload.busEvent, pluginId: payload.pluginId, uiUrl: payload.uiUrl,

@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::{log_debug, log_error, log_info, log_warn};
 
 /// Kinds plugins must not claim (includes sdk — reserved for M9 generic path).
-pub const RESERVED_KINDS: &[&str] = &["rest", "agent", "permission", "update", "rest-timer", "sdk"];
+pub const RESERVED_KINDS: &[&str] = &["rest", "agent", "permission", "update", "rest-timer", "sdk", "mobile"];
 
 // Serialize filesystem mutations and enable toggles, including remote installs.
 static PLUGIN_MUTATION: Mutex<()> = Mutex::new(());

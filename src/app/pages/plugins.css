@@ -281,3 +281,122 @@
   .ct-market-card-status, .ct-market-eyebrow { color: var(--ct-text-muted); }
   .ct-plugin-detail-nav.is-scrolled { border-bottom-color: var(--ct-text-muted); }
 }
+
+/* ---------- 手机伴侣（内置插件） ---------- */
+.ct-mobile-settings {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+.ct-mobile-settings .ct-settings-side {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+.ct-mobile-name-input {
+  width: 9rem;
+}
+.ct-mobile-port-input {
+  width: 5.5rem;
+}
+.ct-mobile-token-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+}
+.ct-mobile-token-input {
+  flex: 1 1 12rem;
+  min-width: 10rem;
+}
+.ct-mobile-links,
+.ct-mobile-devices,
+.ct-mobile-devices-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+  min-width: 0;
+}
+.ct-mobile-link {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.625rem;
+  background: var(--ct-surface-2);
+}
+.ct-mobile-link-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  flex: 1;
+}
+.ct-mobile-link-label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--ct-text-muted);
+}
+.ct-mobile-mono {
+  margin: 0;
+  font-family: var(--ct-font-mono, ui-monospace, Menlo, Consolas, monospace);
+  font-size: 0.6875rem;
+  line-height: 1.45;
+  color: var(--ct-text);
+  word-break: break-all;
+  user-select: text;
+}
+.ct-mobile-device {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.625rem;
+  background: var(--ct-surface-2);
+}
+.ct-mobile-device-name {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ct-text);
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ct-mobile-device-meta {
+  margin-left: auto;
+  font-size: 0.6875rem;
+  color: var(--ct-text-muted);
+  white-space: nowrap;
+}
+.ct-mobile-empty,
+.ct-mobile-stats {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--ct-text-muted);
+}
+.ct-mobile-phones {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+}
+.ct-mobile-phones-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.ct-mobile-invite-note {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--ct-warning-strong);
+}

@@ -449,6 +449,98 @@ export async function triggerNotificationAction(eventId: string, actionId: strin
   return invoke('trigger_notification_action', { eventId, actionId })
 }
 
+// ---------- Mobile companion bridge ----------
+
+export interface MobileBridgeLink {
+  ip: string
+  url: string
+  uri: string
+}
+
+export interface MobileBridgeDevice {
+  id: string
+  name: string
+  online: boolean
+  screen_on: boolean | null
+  last_seen_at: number
+  last_notification_at: number
+}
+
+export interface MobileBridgeStats {
+  notifications: number
+  replies: number
+  reply_results: number
+}
+
+export interface MobileBridgeStatus {
+  enabled: boolean
+  running: boolean
+  port: number
+  listen_error: string
+  token: string
+  desktop_name: string
+  hostname: string
+  addresses: string[]
+  links: MobileBridgeLink[]
+  devices: MobileBridgeDevice[]
+  stats: MobileBridgeStats
+}
+
+export async function getMobileBridgeStatus(): Promise<MobileBridgeStatus> {
+  return invoke('get_mobile_bridge_status')
+}
+
+export interface MobilePairRequest {
+  request_id: string
+  device_id: string
+  device_name: string
+}
+
+export interface DiscoveredPhone {
+  device_id: string
+  device_name: string
+  host: string
+}
+
+export async function discoverMobilePhones(): Promise<DiscoveredPhone[]> {
+  return invoke('discover_mobile_phones')
+}
+
+export async function sendMobilePairInvite(deviceId: string, deviceName: string): Promise<string> {
+  return invoke('send_mobile_pair_invite', { deviceId, deviceName })
+}
+
+export async function getMobilePairRequests(): Promise<MobilePairRequest[]> {
+  return invoke('get_mobile_pair_requests')
+}
+
+export async function respondMobilePairRequest(requestId: string, approve: boolean): Promise<void> {
+  return invoke('respond_mobile_pair_request', { requestId, approve })
+}
+
+export async function setMobileBridgeEnabled(enabled: boolean): Promise<MobileBridgeStatus> {
+  return invoke('set_mobile_bridge_enabled', { enabled })
+}
+
+export async function updateMobileBridgeConfig(
+  port: number,
+  desktopName: string,
+): Promise<MobileBridgeStatus> {
+  return invoke('update_mobile_bridge_config', { port, desktopName })
+}
+
+export async function rotateMobileBridgeToken(): Promise<MobileBridgeStatus> {
+  return invoke('rotate_mobile_bridge_token')
+}
+
+export async function sendMobileBridgeTest(): Promise<void> {
+  return invoke('send_mobile_bridge_test')
+}
+
+export async function replyMobileBridge(eventId: string, text: string): Promise<void> {
+  return invoke('reply_mobile_bridge', { eventId, text })
+}
+
 // ---------- External plugins ----------
 
 export interface ExternalPluginInfo {

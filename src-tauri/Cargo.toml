@@ -40,6 +40,7 @@ reqwest = { version = "0.12", features = ["json"] }
 uuid = { version = "1", features = ["v4"] }
 tiny_http = "0.12"
 dirs = "5"
+if-addrs = "0.13"
 tauri-plugin-dialog = "2"
 tauri-plugin-clipboard-manager = "2"
 zip = "2"

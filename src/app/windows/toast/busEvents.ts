@@ -154,7 +154,7 @@ export function createToastBusEvents({
     }
 
     // sdk / plugin: same event id OR same dedupe_key → refresh in place (never remount card).
-    if (kind === 'sdk' || isPluginEvent) {
+    if (kind === 'sdk' || kind === 'mobile' || isPluginEvent) {
       const existing = items.current.find((n) => n.eventId === event.id && !n.leaving)
         || (dedupeKey
           ? items.current.find((n) => n.dedupeKey === dedupeKey && !n.leaving)
@@ -245,7 +245,7 @@ export function createToastBusEvents({
         existing.boundary = boundary
         existing.toastStyle = toastStyle
         existing.visible = true
-        if (kind === 'sdk' || isPluginEvent) {
+        if (kind === 'sdk' || kind === 'mobile' || isPluginEvent) {
           existing.level = event.level
           existing.sdkActions = event.actions || []
           existing.sdkProgress = event.progress ?? null
@@ -270,7 +270,7 @@ export function createToastBusEvents({
         if (
           kind !== 'special' &&
           kind !== 'update' &&
-          !(kind === 'sdk' && event.sticky) &&
+          !((kind === 'sdk' || kind === 'mobile') && event.sticky) &&
           !stickyPlugin &&
           !existing.isHovered
         ) {
@@ -299,7 +299,7 @@ export function createToastBusEvents({
       sticky: !!event.sticky,
       sdkActions: kind === 'sdk' || isPluginEvent ? (event.actions || []) : undefined,
       sdkProgress: kind === 'sdk' || isPluginEvent ? (event.progress ?? null) : undefined,
-      busEvent: isPluginEvent ? event : undefined,
+      busEvent: isPluginEvent || kind === 'mobile' ? event : undefined,
       pluginId,
       uiUrl: pluginHandle?.uiUrl,
       tag: typeof p.tag === 'string' ? p.tag : undefined,
@@ -308,7 +308,10 @@ export function createToastBusEvents({
         p.category === 'history' || p.category === 'life'
           ? p.category
           : undefined,
-      autoHideMs: kind === 'notification' ? resolveAutoHideMs(event, false) : undefined,
+      autoHideMs:
+        kind === 'notification' || kind === 'mobile'
+          ? resolveAutoHideMs(event, false)
+          : undefined,
       appName:
         kind === 'notification' && typeof p.app_name === 'string' ? p.app_name : undefined,
       iconUrl:

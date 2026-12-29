@@ -6,6 +6,7 @@ import UpdateToastCard from '../../components/UpdateToastCard'
 import RestTimerToastCard from '../../components/RestTimerToastCard'
 import SdkToastCard from '../../components/SdkToastCard'
 import NotificationToastCard from '../../components/NotificationToastCard'
+import MobileToastCard from '../../components/MobileToastCard'
 import SpecialDayToastCard from '../../components/SpecialDayToastCard'
 import PluginHostCard from '../../components/PluginHostCard'
 import { isBuiltinKind, toastCardStyle, type ToastItem } from './toast/toastCard'
@@ -39,6 +40,9 @@ function CardContent({ item, controller }: { item: ToastItem; controller: ToastC
     isHovered={item.isHovered} actions={item.notificationActions} bodyAction={item.bodyClickable}
     onClose={onClose} onAction={(action) => { void controller.handleNotificationAction(item, action) }}
     onActivate={() => { void controller.activateNotification(item) }}
+  />
+  if (item.kind === 'mobile' && item.busEvent) return <MobileToastCard
+    event={item.busEvent} isHovered={item.isHovered} onClose={onClose}
   />
   if (item.busEvent && (item.pluginId || (!isBuiltinKind(item.kind) && item.kind !== 'sdk'))) {
     return <PluginHostCard event={item.busEvent} isHovered={item.isHovered}

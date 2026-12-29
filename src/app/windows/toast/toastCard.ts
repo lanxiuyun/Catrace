@@ -12,6 +12,7 @@ export const BUILTIN_TOAST_KINDS = [
   'sdk',
   'special',
   'notification',
+  'mobile',
 ] as const
 export type BuiltinToastKind = (typeof BUILTIN_TOAST_KINDS)[number]
 /** Builtin kinds plus external plugin kinds (string). */

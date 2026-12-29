@@ -123,6 +123,7 @@ function harness() {
     module: { default: () => React.createElement('div', null, 'Imported React card') },
     importer: null,
     updateSource: 'auto', savedSources: [], opened: [], failSaveSource: false,
+    replyCalls: [], failReply: false,
   }
   const registry = { getPlugin: id => state.registry.get(id) }
   const usePluginRegistry = select => select(registry)
@@ -139,6 +140,10 @@ function harness() {
     '../api/tauri': {
       getPluginUiSource: async id => { state.reads.push(id); return state.source(id) },
       getUpdateSource: async () => state.updateSource,
+      replyMobileBridge: async (eventId, text) => {
+        if (state.failReply) throw new Error('通知已失效')
+        state.replyCalls.push([eventId, text])
+      },
       setUpdateSource: async source => {
         if (state.failSaveSource) throw new Error('intentional source save failure')
         state.savedSources.push(source)
@@ -149,7 +154,11 @@ function harness() {
     '../plugins/pluginApi': { wrapPluginSource: (_id, source) => source },
     '@radix-ui/themes': Radix,
     '@heroui/react': HeroUI,
-    'lucide-react': { X: () => React.createElement('span', { 'data-icon': 'x' }) },
+    'lucide-react': {
+      X: () => React.createElement('span', { 'data-icon': 'x' }),
+      MessageSquare: () => React.createElement('span', { 'data-icon': 'message' }),
+      TriangleAlert: () => React.createElement('span', { 'data-icon': 'alert' }),
+    },
   }
   function evaluate(relative) {
     if (modules.has(relative)) return modules.get(relative)
@@ -251,6 +260,58 @@ test('notification card keeps body activation separate from close and full actio
   assert.equal(received, actions[0])
   assert.doesNotMatch(renderToStaticMarkup(tree), /notif-body/)
   assert.match(renderToStaticMarkup(tree), /progress-bar paused/)
+})
+
+test('mobile card replies through the backend, shows sent state, closes and keeps drafts on failure', async () => {
+  const h = harness()
+  const event = {
+    id: 'mobile-1', kind: 'mobile', event_type: 'mobile.notification', sticky: true, title: '张三', body: '今晚回家吃饭吗',
+    payload: { device_name: 'Pixel 6', app_name: '微信', title: '张三', body: '今晚回家吃饭吗', replyable: true },
+  }
+  let closed = 0
+  const props = { event, isHovered: false, onClose: () => closed++ }
+  let tree = h.render('MobileToastCard', props)
+  assert.match(renderToStaticMarkup(tree), /微信/)
+  assert.match(renderToStaticMarkup(tree), /Pixel 6/)
+  assert.match(renderToStaticMarkup(tree), /今晚回家吃饭吗/)
+  const input = descendants(tree).find(item => item.type === 'input')
+  input.props.onChange({ target: { value: ' 好的 ' } })
+  tree = h.render('MobileToastCard', props)
+  descendants(tree).find(item => item.type === 'form').props.onSubmit({ preventDefault() {}, stopPropagation() {} })
+  await flush()
+  assert.deepEqual(h.state.replyCalls, [['mobile-1', '好的']])
+  tree = h.render('MobileToastCard', props)
+  assert.match(renderToStaticMarkup(tree), /mobile.card.sent/)
+  h.time.advance(500)
+  assert.equal(closed, 1)
+  h.unmount('MobileToastCard')
+  assert.equal(h.time.pending, 0)
+
+  h.state.failReply = true
+  const failedKey = 'MobileToastCard-fail'
+  tree = h.render('MobileToastCard', props, failedKey)
+  const retryInput = descendants(tree).find(item => item.type === 'input')
+  retryInput.props.onChange({ target: { value: '重试' } })
+  tree = h.render('MobileToastCard', props, failedKey)
+  descendants(tree).find(item => item.type === 'form').props.onSubmit({ preventDefault() {}, stopPropagation() {} })
+  await flush()
+  tree = h.render('MobileToastCard', props, failedKey)
+  assert.match(renderToStaticMarkup(tree), /mobile\.card\.replyFailed/)
+  assert.equal(descendants(tree).find(item => item.type === 'input').props.value, '重试')
+  h.unmount(failedKey)
+})
+
+test('mobile failure card renders warning without reply controls', () => {
+  const h = harness()
+  const tree = h.render('MobileToastCard', {
+    event: {
+      id: 'fail-1', kind: 'mobile', sticky: false, title: '回复发送失败', body: 'Pixel 6：短信发送超时',
+      payload: { mode: 'reply_failed', device_name: 'Pixel 6', title: '回复发送失败', body: 'Pixel 6：短信发送超时' },
+    },
+  })
+  assert.match(renderToStaticMarkup(tree), /回复发送失败/)
+  assert.equal(descendants(tree).some(item => item.type === 'input'), false)
+  assert.equal(descendants(tree).some(item => item.type === 'form'), false)
 })
 
 test('rest timer clamps progress and each SVG uses unique definitions; special day retains the flag', () => {

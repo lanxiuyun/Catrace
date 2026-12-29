@@ -125,6 +125,13 @@ features:
       - water-reminder
       - reminder
       - input-monitoring
+  mobile-companion:
+    docs:
+      - .agent/features/mobile-companion/README.md
+    related:
+      - plugin-center
+      - toast-window
+      - reminder
   media-audio:
     docs:
       - .agent/features/media-audio/README.md

@@ -39,6 +39,7 @@ const RESERVED_KINDS: &[&str] = &[
     "update",
     "rest-timer",
     "sdk",
+    "mobile",
 ];
 
 struct RateLimiter {
