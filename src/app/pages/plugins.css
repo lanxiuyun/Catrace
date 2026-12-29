@@ -282,7 +282,7 @@
   .ct-plugin-detail-nav.is-scrolled { border-bottom-color: var(--ct-text-muted); }
 }
 
-/* ---------- 手机伴侣（内置插件） ---------- */
+/* ---------- Catrace Link（内置插件） ---------- */
 .ct-mobile-settings {
   width: 100%;
   display: flex;

@@ -319,7 +319,7 @@ export default {
   },
   mobile: {
     card: {
-      companionName: '手机伴侣',
+      companionName: 'Catrace Link',
       appFallback: '手机通知',
       replyPlaceholder: '回复{app}…',
       replyLabel: '回复内容',
@@ -395,11 +395,11 @@ export default {
   },
   plugins: {
     mobile: {
-      name: '手机伴侣',
-      subtitle: '配对安卓手机，手机通知弹到桌面并可直接回复；手机亮屏计入活跃',
+      name: 'Catrace Link',
+      subtitle: '连接局域网里的设备，共享活跃与休息状态；手机通知可弹到桌面并直接回复',
       connectionSection: '配对与连接',
       nearbyPhonesTitle: '附近的手机',
-      nearbyPhonesDesc: '手机打开 Catrace 手机伴侣停在配对页，点下面搜索；选中手机后手机会弹出配对请求，在手机上点允许即可',
+      nearbyPhonesDesc: '手机打开 Catrace Link 停在配对页，点下面搜索；选中手机后手机会弹出配对请求，在手机上点允许即可',
       scanPhones: '搜索手机',
       scanningPhones: '搜索中…',
       scanningPhonesHint: '约需 2 秒，请保持手机 App 打开在配对页',
@@ -437,7 +437,7 @@ export default {
       cancel: '取消',
       rotated: '令牌已重新生成，手机需要重新配对',
       linksTitle: '配对链接',
-      linksDesc: '手机和电脑连接同一个 Wi-Fi，在手机 Catrace 手机伴侣里粘贴链接即可配对',
+      linksDesc: '手机和电脑连接同一个 Wi-Fi，在手机 Catrace Link 里粘贴链接即可配对',
       linkLabel: '配对链接（{ip}）',
       copyLink: '复制链接',
       copiedLink: '配对链接已复制',

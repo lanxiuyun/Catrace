@@ -28,7 +28,7 @@ function formatClock(ms: number): string {
     : `${date.getMonth() + 1}-${date.getDate()} ${clock}`
 }
 
-/** 手机伴侣内置插件详情：与久坐提醒共用插件中心外壳和 SettingsCard 行语言。 */
+/** Catrace Link 内置插件详情：与久坐提醒共用插件中心外壳和 SettingsCard 行语言。 */
 export function MobileSettings({
   status,
   onStatusChange,

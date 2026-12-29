@@ -319,7 +319,7 @@ export default {
   },
   mobile: {
     card: {
-      companionName: 'Phone Companion',
+      companionName: 'Catrace Link',
       appFallback: 'Phone notification',
       replyPlaceholder: 'Reply to {app}…',
       replyLabel: 'Reply text',
@@ -395,11 +395,11 @@ export default {
   },
   plugins: {
     mobile: {
-      name: 'Phone Companion',
-      subtitle: 'Pair an Android phone to pop notifications on the desktop with direct replies; screen-on time counts as activity',
+      name: 'Catrace Link',
+      subtitle: 'Connect devices on your LAN to share active and rest state; phone notifications pop on the desktop with direct replies',
       connectionSection: 'Pairing & connection',
       nearbyPhonesTitle: 'Nearby phones',
-      nearbyPhonesDesc: 'Open Catrace Phone Companion on the phone and keep it on the pairing screen, then search below; picking a phone pops a pairing request on the phone to approve',
+      nearbyPhonesDesc: 'Open Catrace Link on the phone and keep it on the pairing screen, then search below; picking a phone pops a pairing request on the phone to approve',
       scanPhones: 'Find phones',
       scanningPhones: 'Searching…',
       scanningPhonesHint: 'Takes about 2 seconds; keep the phone app open on the pairing screen',
@@ -437,7 +437,7 @@ export default {
       cancel: 'Cancel',
       rotated: 'Token regenerated; phones must pair again',
       linksTitle: 'Pairing link',
-      linksDesc: 'Connect the phone and computer to the same Wi-Fi, then paste this link in Catrace Phone Companion on the phone',
+      linksDesc: 'Connect the phone and computer to the same Wi-Fi, then paste this link in Catrace Link on the phone',
       linkLabel: 'Pairing link ({ip})',
       copyLink: 'Copy link',
       copiedLink: 'Pairing link copied',

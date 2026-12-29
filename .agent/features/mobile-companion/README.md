@@ -1,12 +1,12 @@
-# 手机伴侣（内置插件）
+# Catrace Link（内置插件）
 
-宿主内置插件（id `mobile`，与久坐提醒同一层级）：和 Android 端 **Catrace 手机伴侣**（独立仓库 `Catrace-Mobile`）配对后，手机的新通知弹成桌面卡片并可在电脑上直接回复；手机亮屏时间计入宿主活跃。
+宿主内置插件（id `mobile`，与久坐提醒同一层级）：和 Android 端 **Catrace Link**（独立仓库 `Catrace-Mobile`）配对后，手机的新通知弹成桌面卡片并可在电脑上直接回复；手机亮屏时间计入宿主活跃。
 
 > 不是外部插件（不走插件中心仓库安装），也不用 Node sidecar。入口在「功能插件」页，由插件中心开关启停，配置保存在 `plugin_config:mobile`。
 
 ## 入口与行为
 
-- 入口：**功能插件 → 手机伴侣**（内置插件列表项，`PluginCenter` 通过 `builtins` 数组同时承载久坐提醒与手机伴侣）。详情页由 `src/app/pages/plugins/MobileSettings.tsx` 渲染，使用宿主 `SettingsCard` / `SettingsCardRow`。系统设置页不包含手机伴侣卡片。
+- 入口：**功能插件 → Catrace Link**（内置插件列表项，`PluginCenter` 通过 `builtins` 数组同时承载久坐提醒与 Catrace Link）。详情页由 `src/app/pages/plugins/MobileSettings.tsx` 渲染，使用宿主 `SettingsCard` / `SettingsCardRow`。系统设置页不包含 Catrace Link 卡片。
 - 启停：插件中心开关调用 `set_mobile_bridge_enabled`，持久化 `plugin_config:mobile.enabled`（默认 `true`）。关闭时停止监听、清除手机屏幕状态并停活跃上报；重新打开时按当前端口重新监听。
 - 设置页内容（三组）：配对与连接（服务状态/刷新、附近的手机搜索与发起配对、电脑名称、监听端口与保存、配对令牌显示/复制/重新生成、按本机 IPv4 生成的配对链接与复制作为兜底）、已配对设备（在线/屏幕亮灭/最近时间、通知与回复计数）、测试（弹测试卡，插件停用时禁用）。
 - 配对（双向确认，无需输入配对码，请求/邀请 120 秒过期）：

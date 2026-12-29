@@ -22,7 +22,7 @@ const DEFAULT_CONFIG: AppConfig = {
 const DEFAULT_FULLSCREEN: FullscreenState = { bg: '', opacity: 80, fitMode: 'contain', elementTransforms: '' }
 const DEFAULT_TEXT: ReminderText = { title: '', body: '' }
 
-/** Built-in plugins (rest reminder, phone companion) keep native React settings inside the plugin center. */
+/** Built-in plugins (rest reminder, Catrace Link) keep native React settings inside the plugin center. */
 export function Plugins() {
   const t = useT()
   const [config, setConfigState] = useState<AppConfig>(DEFAULT_CONFIG)

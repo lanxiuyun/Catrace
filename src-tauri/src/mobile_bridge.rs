@@ -1823,7 +1823,7 @@ impl BridgeInner {
 
     pub fn send_test(&self) -> Result<(), String> {
         let title = "测试通知";
-        let body = "手机伴侣已就绪：手机上的通知会这样弹到电脑上。";
+        let body = "Catrace Link 已就绪：手机上的通知会这样弹到电脑上。";
         let toast = OutgoingToast {
             event_type: "mobile.notification".into(),
             kind: "mobile".into(),
