@@ -279,20 +279,32 @@ test('notification card keeps body activation separate from close and full actio
   assert.match(renderToStaticMarkup(tree), /progress-bar paused/)
 })
 
-test('mobile card renders transferred icons for header and avatar', () => {
+test('mobile card renders transferred icons and hides a duplicate large avatar', () => {
   const h = harness()
   const icon = 'data:image/png;base64,AAAA'
-  const event = {
-    id: 'icon-1', kind: 'mobile', sticky: false, title: '张三', body: '你好',
-    payload: {
-      app_name: 'QQ', package_name: 'com.tencent.mobileqq', title: '张三', body: '你好',
-      icon_data_url: icon, app_icon_data_url: icon, notice_kind: 'normal',
-    },
+  const appIcon = 'data:image/png;base64,BBBB'
+  const basePayload = {
+    app_name: 'QQ', package_name: 'com.tencent.mobileqq', title: '张三', body: '你好',
+    notice_kind: 'normal',
   }
-  const html = renderToStaticMarkup(h.render('MobileToastCard', { event }, 'MobileToastCard-icon'))
+  const distinct = {
+    id: 'icon-1', kind: 'mobile', sticky: false, title: '张三', body: '你好',
+    payload: { ...basePayload, icon_data_url: icon, app_icon_data_url: appIcon },
+  }
+  const html = renderToStaticMarkup(h.render('MobileToastCard', { event: distinct }, 'MobileToastCard-icon'))
   assert.equal((html.match(/avatar-img/g) || []).length, 2)
   assert.match(html, /data:image\/png;base64,AAAA/)
+  assert.match(html, /data:image\/png;base64,BBBB/)
   h.unmount('MobileToastCard-icon')
+
+  const identical = {
+    id: 'icon-2', kind: 'mobile', sticky: false, title: '张三', body: '你好',
+    payload: { ...basePayload, icon_data_url: icon, app_icon_data_url: icon },
+  }
+  const single = renderToStaticMarkup(h.render('MobileToastCard', { event: identical }, 'MobileToastCard-icon-same'))
+  assert.equal((single.match(/avatar-img/g) || []).length, 1)
+  assert.match(single, /class="avatar[^"]*mini has-icon"/)
+  h.unmount('MobileToastCard-icon-same')
 })
 
 test('mobile card replies through the backend, shows sent state, closes and keeps drafts on failure', async () => {

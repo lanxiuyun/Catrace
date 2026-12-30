@@ -474,6 +474,7 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
   const miniIconSrc = !failed && appIconUrl && !miniIconFailed
     ? appIconUrl
     : (!failed && iconUrl && !iconFailed ? iconUrl : '')
+  const hideLargeAvatar = !!avatarIconSrc && avatarIconSrc === miniIconSrc
   const avatarContent = avatarIconSrc
     ? (
       <img
@@ -554,13 +555,15 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
         <div key={`${event.id}-${event.revision}`} className={`bar${isHovered ? ' paused' : ''}`} />
       )}
       <div className="nt-body">
-        <div
-          className={`${avatar.className}${avatarIconSrc ? ' has-icon' : ''}`}
-          style={avatarIconSrc ? undefined : avatar.style}
-          title={failed ? t('mobile.card.companionName') : (rawAppName || packageName)}
-        >
-          {avatarContent}
-        </div>
+        {!hideLargeAvatar && (
+          <div
+            className={`${avatar.className}${avatarIconSrc ? ' has-icon' : ''}`}
+            style={avatarIconSrc ? undefined : avatar.style}
+            title={failed ? t('mobile.card.companionName') : (rawAppName || packageName)}
+          >
+            {avatarContent}
+          </div>
+        )}
         <div className="nt-content">
           <h2 className="sender" title={sender}>{sender}</h2>
           {isChat && messages.length ? (
