@@ -132,6 +132,8 @@ export default {
     update: {
       softwareVersion: '软件版本',
       checkUpdate: '检查更新',
+      copyVersion: '复制版本号',
+      versionCopied: '版本号已复制',
       newVersion: '发现新版本 {version}',
       downloading: '下载中...',
       updateNow: '立即更新',
@@ -238,6 +240,7 @@ export default {
       installSuccess: '更新已安装，即将重启',
       checkFailed: '检查更新失败',
       updateFailed: '更新失败',
+      copyFailed: '复制失败',
       accessibilityGranted: '辅助功能权限已授权',
       accessibilityWaiting: '请在系统设置中授权 Catrace，授权后状态会自动刷新',
       accessibilityFailed: '请求辅助功能权限失败',

@@ -132,6 +132,8 @@ export default {
     update: {
       softwareVersion: 'Software Version',
       checkUpdate: 'Check for Updates',
+      copyVersion: 'Copy version',
+      versionCopied: 'Version copied',
       newVersion: 'New version {version} found',
       downloading: 'Downloading...',
       updateNow: 'Update Now',
@@ -238,6 +240,7 @@ export default {
       installSuccess: 'Update installed, restarting soon',
       checkFailed: 'Failed to check for updates',
       updateFailed: 'Update failed',
+      copyFailed: 'Copy failed',
       accessibilityGranted: 'Accessibility permission granted',
       accessibilityWaiting: 'Grant Catrace in System Settings; the status will refresh automatically',
       accessibilityFailed: 'Failed to request Accessibility permission',

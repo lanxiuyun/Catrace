@@ -7,7 +7,7 @@ export function PreferenceRow({
   children,
 }: {
   title: string
-  desc?: string
+  desc?: ReactNode
   children: ReactNode
 }) {
   return (

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Copy } from 'lucide-react'
 import { Button, ListBox, ProgressBar, Select, Switch } from '@heroui/react'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
@@ -138,6 +139,16 @@ export function SystemSettingsCard() {
       showToast(t('settings.messages.setFailed'), 'error')
     } finally {
       setLightweightLoading(false)
+    }
+  }
+
+  const copyVersion = async () => {
+    if (!appVersion) return
+    try {
+      await navigator.clipboard.writeText(appVersion)
+      showToast(t('settings.update.versionCopied'))
+    } catch {
+      showToast(t('settings.messages.copyFailed'), 'error')
     }
   }
 
@@ -311,9 +322,24 @@ export function SystemSettingsCard() {
       <div className="ct-settings-update-row">
         <PreferenceRow
           title={t('settings.update.softwareVersion')}
-          desc={updateInfo?.available && updateInfo.version
-            ? `${appVersion || '...'} → ${updateInfo.version}`
-            : appVersion || '...'}
+          desc={
+            <span className="ct-settings-version">
+              {updateInfo?.available && updateInfo.version
+                ? `${appVersion || '...'} → ${updateInfo.version}`
+                : appVersion || '...'}
+              {appVersion && (
+                <button
+                  type="button"
+                  className="ct-settings-version-copy"
+                  aria-label={t('settings.update.copyVersion')}
+                  title={t('settings.update.copyVersion')}
+                  onClick={() => void copyVersion()}
+                >
+                  <Copy size={12} aria-hidden="true" />
+                </button>
+              )}
+            </span>
+          }
         >
           <Button
             size="sm"
