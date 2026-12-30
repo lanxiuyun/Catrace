@@ -216,6 +216,33 @@ test('mobile events use the built-in card path and keep sticky replies without t
   controller.dispose()
 })
 
+test('mobile chat upsert resets the auto-hide window and keeps hover paused', () => {
+  const h = harness(), events = bus(h)
+  const current = item({
+    kind: 'mobile', eventId: 'm1', dedupeKey: 'mobile:thread:d:p:t',
+    remainingMs: 1000, totalMs: 10000, isHovered: false,
+  })
+  h.items.current = [current]
+  events.handleBusEvent(event({
+    id: 'm1', kind: 'mobile', dedupe_key: 'mobile:thread:d:p:t', revision: 2,
+    sticky: false, payload: { auto_hide_ms: 10000, notice_kind: 'chat' },
+  }))
+  assert.equal(current.remainingMs, 10000)
+  assert.equal(current.totalMs, 10000)
+  assert.equal(current.closeTimer, 999)
+  assert.equal(current.busEvent.revision, 2)
+
+  current.isHovered = true
+  current.closeTimer = null
+  current.remainingMs = 1200
+  events.handleBusEvent(event({
+    id: 'm1', kind: 'mobile', dedupe_key: 'mobile:thread:d:p:t', revision: 3,
+    sticky: false, payload: { auto_hide_ms: 10000, notice_kind: 'chat' },
+  }))
+  assert.equal(current.remainingMs, 10000)
+  assert.equal(current.closeTimer, null)
+})
+
 test('rest timer polls baseline, ignores fullscreen, and delays activity removal by four seconds', async () => {
   const h = harness()
   let snapshot = { active_seconds: 10, media_active: false, fullscreen_active: false }

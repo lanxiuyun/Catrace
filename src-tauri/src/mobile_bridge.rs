@@ -523,6 +523,10 @@ struct PhoneEventRaw {
     command_id: Option<String>,
     ok: Option<bool>,
     error: Option<String>,
+    #[serde(rename = "iconDataUrl")]
+    icon_data_url: Option<String>,
+    #[serde(rename = "appIconDataUrl")]
+    app_icon_data_url: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -545,6 +549,8 @@ enum NormalizedEvent {
         can_reply: bool,
         reply_key: String,
         sms_sender: String,
+        icon_data_url: String,
+        app_icon_data_url: String,
         at: i64,
     },
     ReplyResult {
@@ -699,18 +705,127 @@ fn sanitize_card_duration(sec: u32) -> u32 {
     }
 }
 
+/// When a notification comes from a dual/parallel app the phone may fail to
+/// resolve the app label and fall back to the package name, so configured app
+/// names also match these well-known package aliases.
+const APP_PACKAGE_ALIASES: &[(&str, &[&str])] = &[
+    ("qq", &["com.tencent.mobileqq", "com.tencent.qqlite"]),
+    ("微信", &["com.tencent.mm"]),
+    ("wechat", &["com.tencent.mm"]),
+    ("tim", &["com.tencent.tim"]),
+    ("企业微信", &["com.tencent.wework"]),
+    ("telegram", &["org.telegram.messenger", "org.telegram.messenger.web"]),
+    ("钉钉", &["com.alibaba.android.rimet"]),
+    ("dingtalk", &["com.alibaba.android.rimet"]),
+];
+
+/// Display names for packages whose label could not be resolved on the phone
+/// (e.g. dual/parallel apps report the raw package name as `appName`).
+const APP_DISPLAY_NAMES: &[(&str, &str)] = &[
+    ("com.tencent.mobileqq", "QQ"),
+    ("com.tencent.qqlite", "QQ"),
+    ("com.tencent.mm", "微信"),
+    ("com.tencent.tim", "TIM"),
+    ("com.tencent.wework", "企业微信"),
+    ("com.jingdong.app.mall", "京东"),
+    ("com.android.mms", "信息"),
+    ("com.android.messaging", "信息"),
+    ("com.google.android.apps.messaging", "信息"),
+    ("com.samsung.android.messaging", "信息"),
+    ("com.alibaba.android.rimet", "钉钉"),
+    ("org.telegram.messenger", "Telegram"),
+    ("com.taobao.taobao", "淘宝"),
+    ("com.ss.android.ugc.aweme", "抖音"),
+    ("com.xingin.xhs", "小红书"),
+    ("com.sina.weibo", "微博"),
+];
+
+fn looks_like_package_name(value: &str, package_name: &str) -> bool {
+    let value = value.trim();
+    if value.is_empty() {
+        return true;
+    }
+    if value == package_name.trim() {
+        return true;
+    }
+    value.contains('.')
+        && !value.contains(' ')
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+fn friendly_app_name(app_name: &str, package_name: &str) -> String {
+    let app = app_name.trim();
+    if !looks_like_package_name(app, package_name) {
+        return app.to_string();
+    }
+    let package_lower = package_name.trim().to_lowercase();
+    APP_DISPLAY_NAMES
+        .iter()
+        .find(|(pkg, _)| *pkg == package_lower)
+        .map(|(_, name)| (*name).to_string())
+        .unwrap_or_else(|| {
+            if app.is_empty() {
+                package_name.trim().to_string()
+            } else {
+                app.to_string()
+            }
+        })
+}
+
 fn app_entry_matches(entry: &str, app_name: &str, package_name: &str) -> bool {
     let wanted = entry.trim().to_lowercase();
     if wanted.is_empty() {
         return false;
     }
-    wanted == app_name.trim().to_lowercase() || wanted == package_name.trim().to_lowercase()
+    if wanted == app_name.trim().to_lowercase() || wanted == package_name.trim().to_lowercase() {
+        return true;
+    }
+    let package_lower = package_name.trim().to_lowercase();
+    APP_PACKAGE_ALIASES.iter().any(|(alias, packages)| {
+        *alias == wanted && packages.iter().any(|pkg| *pkg == package_lower)
+    })
 }
 
 fn is_chat_app(app_name: &str, package_name: &str, chat_apps: &[String]) -> bool {
     chat_apps
         .iter()
         .any(|entry| app_entry_matches(entry, app_name, package_name))
+}
+
+/// QQ (and some other chat apps) append the unread count to the conversation
+/// title, e.g. `AA小蓝(2条新消息)`. Strip that suffix so every message maps to
+/// the same chat thread.
+fn is_unread_count_suffix(inner: &str) -> bool {
+    let inner = inner.trim();
+    let digits_len = inner.chars().take_while(|c| c.is_ascii_digit()).count();
+    if digits_len == 0 {
+        return false;
+    }
+    let rest = inner[digits_len..].trim();
+    matches!(
+        rest,
+        "条新消息" | "条消息" | "条未读" | "条未读消息" | "条新通知" | "条新信息"
+    )
+}
+
+fn normalize_chat_title(title: &str) -> String {
+    let trimmed = title.trim();
+    for (open, close) in [('(', ')'), ('（', '）')] {
+        if let Some(rest) = trimmed.strip_suffix(close) {
+            if let Some(index) = rest.rfind(open) {
+                let inner = &rest[index + open.len_utf8()..];
+                if is_unread_count_suffix(inner) {
+                    let base = rest[..index].trim();
+                    if !base.is_empty() {
+                        return base.to_string();
+                    }
+                }
+            }
+        }
+    }
+    trimmed.to_string()
 }
 
 fn is_blocked_notification(
@@ -1128,6 +1243,19 @@ fn build_pairing_links(addresses: &[String], port: u16, token: &str, name: &str)
         .collect()
 }
 
+const MAX_ICON_DATA_URL_BYTES: usize = 100_000;
+
+fn sanitize_icon_data_url(raw: Option<&str>) -> String {
+    let value = raw.map(str::trim).unwrap_or("");
+    if value.is_empty()
+        || value.len() > MAX_ICON_DATA_URL_BYTES
+        || !value.starts_with("data:image/")
+    {
+        return String::new();
+    }
+    value.to_string()
+}
+
 fn normalize_phone_event(raw: PhoneEventRaw) -> Result<NormalizedEvent, String> {
     let kind = clip(raw.kind.as_deref(), 40);
     if kind.is_empty() {
@@ -1175,11 +1303,12 @@ fn normalize_phone_event(raw: PhoneEventRaw) -> Result<NormalizedEvent, String> 
             };
             let app_name = {
                 let app = clip(raw.app_name.as_deref(), 100);
-                if app.is_empty() {
+                let resolved = if app.is_empty() {
                     package_name.clone()
                 } else {
                     app
-                }
+                };
+                friendly_app_name(&resolved, &package_name)
             };
             let reply_key = clip(raw.reply_key.as_deref(), 500);
             let can_reply = raw.can_reply == Some(true) && !reply_key.is_empty();
@@ -1194,6 +1323,8 @@ fn normalize_phone_event(raw: PhoneEventRaw) -> Result<NormalizedEvent, String> 
                 title
             };
             let posted_at = raw.posted_at.filter(|v| *v > 0).unwrap_or_else(now_ms);
+            let icon_data_url = sanitize_icon_data_url(raw.icon_data_url.as_deref());
+            let app_icon_data_url = sanitize_icon_data_url(raw.app_icon_data_url.as_deref());
             Ok(NormalizedEvent::Notification {
                 device_id,
                 device_name,
@@ -1206,6 +1337,8 @@ fn normalize_phone_event(raw: PhoneEventRaw) -> Result<NormalizedEvent, String> 
                 can_reply,
                 reply_key,
                 sms_sender,
+                icon_data_url,
+                app_icon_data_url,
                 at,
             })
         }
@@ -1760,6 +1893,8 @@ impl BridgeInner {
                 can_reply,
                 reply_key,
                 sms_sender,
+                icon_data_url,
+                app_icon_data_url,
                 at,
             } => {
                 let snapshot = {
@@ -1826,12 +1961,13 @@ impl BridgeInner {
                 };
 
                 let (toast, replyable, reply_target) = if is_chat {
+                    let chat_title = normalize_chat_title(&title);
                     let message_at = chat_message_timestamp(posted_at, at);
                     let (thread_key, messages, total, has_more) = self.append_chat_message(
                         &device_id,
                         &package_name,
                         &app_name,
-                        &title,
+                        &chat_title,
                         &id,
                         &body,
                         message_at,
@@ -1843,7 +1979,7 @@ impl BridgeInner {
                         "device_name": device_name,
                         "package_name": package_name,
                         "app_name": app_name,
-                        "title": title,
+                        "title": chat_title,
                         "body": body,
                         "posted_at": posted_at,
                         "can_reply": can_reply,
@@ -1851,6 +1987,8 @@ impl BridgeInner {
                         "reply_key": reply_key,
                         "reply_channel": reply_channel,
                         "reply_to": sms_sender,
+                        "icon_data_url": icon_data_url,
+                        "app_icon_data_url": app_icon_data_url,
                         "auto_hide_ms": auto_hide_ms,
                         "card_duration_sec": duration_sec,
                         "notice_kind": "chat",
@@ -1863,7 +2001,7 @@ impl BridgeInner {
                     let toast = OutgoingToast {
                         event_type: "mobile.notification".into(),
                         kind: "mobile".into(),
-                        title: title.clone(),
+                        title: chat_title,
                         body: body.clone(),
                         level: EventLevel::Info,
                         sticky,
@@ -1891,6 +2029,8 @@ impl BridgeInner {
                         "reply_key": reply_key,
                         "reply_channel": reply_channel,
                         "reply_to": sms_sender,
+                        "icon_data_url": icon_data_url,
+                        "app_icon_data_url": app_icon_data_url,
                         "auto_hide_ms": auto_hide_ms,
                         "card_duration_sec": duration_sec,
                         "notice_kind": notice_kind,
@@ -3465,6 +3605,8 @@ mod tests {
             command_id: None,
             ok: None,
             error: None,
+            icon_data_url: None,
+            app_icon_data_url: None,
         };
         assert_eq!(
             normalize_phone_event(base()).unwrap(),
@@ -3499,6 +3641,8 @@ mod tests {
             command_id: None,
             ok: None,
             error: None,
+            icon_data_url: None,
+            app_icon_data_url: None,
         })
         .unwrap();
         match sms {
@@ -3513,7 +3657,7 @@ mod tests {
                 assert!(!can_reply, "canReply requires replyKey");
                 assert!(reply_key.is_empty());
                 assert_eq!(sms_sender, "10086");
-                assert_eq!(app_name, "com.android.mms");
+                assert_eq!(app_name, "信息");
                 assert_eq!(device_name, "Android");
             }
             _ => panic!("expected notification"),
@@ -3536,6 +3680,8 @@ mod tests {
             command_id: None,
             ok: None,
             error: None,
+            icon_data_url: None,
+            app_icon_data_url: None,
         };
         assert!(normalize_phone_event(empty).is_err());
     }
@@ -4348,6 +4494,74 @@ mod tests {
 
         let (status, _) = post_json(port, "/v1/activity/sync", "wrong", &payload.to_string());
         assert_eq!(status, 401);
+    }
+
+    #[test]
+    fn qq_unread_count_titles_merge_into_one_thread() {
+        let bridge = start_test_bridge(Duration::from_secs(30));
+        let port = bridge.port;
+        for (id, n, title, body) in [
+            ("q1", 2, "AA小蓝(2条新消息)", "测试"),
+            ("q2", 3, "AA小蓝(3条新消息)", "2"),
+            ("q3", 4, "AA小蓝（4条新消息）", "3"),
+        ] {
+            let payload = json!({
+                "type": "notification",
+                "deviceId": "dev-1",
+                "deviceName": "Xiaomi",
+                "id": id,
+                "packageName": "com.tencent.mobileqq",
+                "appName": "QQ",
+                "title": title,
+                "body": body,
+                "postedAt": n * 1000,
+                "canReply": false,
+                "replyKey": "",
+            });
+            let (status, _) =
+                post_json(port, "/v1/mobile/events", "test-token", &payload.to_string());
+            assert_eq!(status, 200);
+        }
+        let published = bridge.published.lock().unwrap();
+        let last = published.last().unwrap();
+        assert_eq!(
+            last.dedupe_key.as_deref(),
+            Some("mobile:thread:dev-1:com.tencent.mobileqq:AA小蓝")
+        );
+        assert_eq!(last.payload["notice_kind"], "chat");
+        assert_eq!(last.payload["title"], "AA小蓝");
+        assert_eq!(last.payload["thread_count"], 3);
+        let messages = last.payload["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[0]["text"], "测试");
+        assert_eq!(messages[2]["text"], "3");
+        assert_eq!(normalize_chat_title("普通标题"), "普通标题");
+        assert_eq!(normalize_chat_title("AA小蓝(12条未读)"), "AA小蓝");
+    }
+
+    #[test]
+    fn configured_app_names_match_raw_packages_from_dual_apps() {
+        let chat = vec!["QQ".to_string(), "微信".to_string()];
+        assert!(is_chat_app("com.tencent.mobileqq", "com.tencent.mobileqq", &chat));
+        assert!(is_chat_app("QQ", "com.tencent.mobileqq", &chat));
+        assert!(is_chat_app("com.tencent.mm", "com.tencent.mm", &chat));
+        assert!(!is_chat_app("com.jingdong.app.mall", "com.jingdong.app.mall", &chat));
+        assert!(is_blocked_notification(
+            "com.tencent.mobileqq",
+            "com.tencent.mobileqq",
+            "hi",
+            &["QQ".to_string()],
+            &[]
+        ));
+        assert_eq!(
+            friendly_app_name("com.tencent.mobileqq", "com.tencent.mobileqq"),
+            "QQ"
+        );
+        assert_eq!(friendly_app_name("微信", "com.tencent.mm"), "微信");
+        assert_eq!(
+            friendly_app_name("com.example.custom", "com.example.custom"),
+            "com.example.custom"
+        );
     }
 
 }

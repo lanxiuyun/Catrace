@@ -189,10 +189,17 @@ export function createToastBusEvents({
         if (pluginHandle?.uiUrl) existing.uiUrl = pluginHandle.uiUrl
         existing.visible = true
         if (!event.sticky) {
-          // Hover paused the close timeout. A chat upsert must not restart it,
-          // or the CSS bar stays frozen while the card still auto-dismisses.
-          if (!existing.isHovered) {
-            const autoHideMs = resolveAutoHideMs(event, false)
+          const autoHideMs = resolveAutoHideMs(event, false)
+          if (kind === 'mobile') {
+            // A new message in the same chat thread upserts the card; restart the
+            // full auto-hide window. While hovered the timer stays paused, but the
+            // remaining time is refreshed so leaving hover gives the full window.
+            existing.remainingMs = autoHideMs
+            existing.totalMs = autoHideMs
+            if (!existing.isHovered) startTimer(existing)
+          } else if (!existing.isHovered) {
+            // Hover paused the close timeout. A plugin upsert must not restart it,
+            // or the CSS bar stays frozen while the card still auto-dismisses.
             existing.remainingMs = autoHideMs
             existing.totalMs = autoHideMs
             startTimer(existing)

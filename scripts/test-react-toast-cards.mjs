@@ -279,6 +279,22 @@ test('notification card keeps body activation separate from close and full actio
   assert.match(renderToStaticMarkup(tree), /progress-bar paused/)
 })
 
+test('mobile card renders transferred icons for header and avatar', () => {
+  const h = harness()
+  const icon = 'data:image/png;base64,AAAA'
+  const event = {
+    id: 'icon-1', kind: 'mobile', sticky: false, title: '张三', body: '你好',
+    payload: {
+      app_name: 'QQ', package_name: 'com.tencent.mobileqq', title: '张三', body: '你好',
+      icon_data_url: icon, app_icon_data_url: icon, notice_kind: 'normal',
+    },
+  }
+  const html = renderToStaticMarkup(h.render('MobileToastCard', { event }, 'MobileToastCard-icon'))
+  assert.equal((html.match(/avatar-img/g) || []).length, 2)
+  assert.match(html, /data:image\/png;base64,AAAA/)
+  h.unmount('MobileToastCard-icon')
+})
+
 test('mobile card replies through the backend, shows sent state, closes and keeps drafts on failure', async () => {
   const h = harness()
   const event = {
@@ -289,7 +305,9 @@ test('mobile card replies through the backend, shows sent state, closes and keep
   const props = { event, isHovered: false, onClose: () => closed++ }
   let tree = h.render('MobileToastCard', props)
   assert.match(renderToStaticMarkup(tree), /微/)
-  assert.match(renderToStaticMarkup(tree), /Pixel 6/)
+  assert.doesNotMatch(renderToStaticMarkup(tree), /Pixel 6/)
+  assert.match(renderToStaticMarkup(tree), /微信/)
+  assert.match(renderToStaticMarkup(tree), /张三/)
   assert.match(renderToStaticMarkup(tree), /今晚回家吃饭吗/)
   const input = descendants(tree).find(item => item.type === 'input')
   input.props.onChange({ target: { value: ' 好的 ' } })

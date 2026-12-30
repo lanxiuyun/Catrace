@@ -32,6 +32,8 @@ interface MobilePayload {
   posted_at?: number
   deferred?: boolean
   test?: boolean
+  icon_data_url?: string
+  app_icon_data_url?: string
 }
 
 interface MobileMessage {
@@ -171,11 +173,6 @@ function avatarProps(appName: string, packageName: string) {
   }
 }
 
-function isSmsLike(appName: string, packageName: string): boolean {
-  const source = `${appName} ${packageName}`.toLowerCase()
-  return /mms|messaging|sms|短信|信息|讯息/.test(source)
-}
-
 function svgIcon(paths: ReactNode) {
   return (
     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -201,15 +198,6 @@ function IconCopy() {
 function IconClose() {
   return svgIcon(
     <path d="M7 7l10 10M17 7L7 17" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />,
-  )
-}
-
-function IconPhone() {
-  return svgIcon(
-    <>
-      <rect x="8" y="3" width="8" height="18" rx="1.8" stroke="currentColor" strokeWidth="1.6" />
-      <path d="M10.5 17.5h3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    </>,
   )
 }
 
@@ -241,13 +229,18 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
   const failed = payload.mode === 'reply_failed'
   const rawAppName = String(payload.app_name || '').trim()
   const packageName = String(payload.package_name || '').trim()
-  const deviceName = String(payload.device_name || '').trim()
   const appName = rawAppName || packageName || t('mobile.card.appFallback')
   const title = String(payload.title || event.title || appName).trim()
   const sender = title || appName
   const body = String(payload.body ?? event.body ?? '').trim()
   const replyable = !failed && payload.replyable === true && !!event.id
   const noticeKind = String(payload.notice_kind || '')
+  const iconUrl = typeof payload.icon_data_url === 'string' && payload.icon_data_url.startsWith('data:image/')
+    ? payload.icon_data_url
+    : ''
+  const appIconUrl = typeof payload.app_icon_data_url === 'string' && payload.app_icon_data_url.startsWith('data:image/')
+    ? payload.app_icon_data_url
+    : ''
   const otp = String(payload.otp || '').trim()
   const isOtp = !failed && noticeKind === 'otp' && !!otp
   const isChat = !failed && noticeKind === 'chat'
@@ -256,7 +249,6 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
   const isTest = payload.test === true
   const canBlockApp = !failed && !isTest && !!(rawAppName || packageName)
   const canBlockTitle = !failed && !isTest && !!sender
-  const isSms = isSmsLike(rawAppName, packageName)
   const postedAt = typeof payload.posted_at === 'number' && payload.posted_at > 0
     ? payload.posted_at
     : (event.created_at || 0)
@@ -280,6 +272,8 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
   const [armed, setArmed] = useState<BlockKind | null>(null)
   const [blocking, setBlocking] = useState<BlockKind | null>(null)
   const [actionError, setActionError] = useState('')
+  const [iconFailed, setIconFailed] = useState(false)
+  const [miniIconFailed, setMiniIconFailed] = useState(false)
   const mounted = useRef(false)
   const sendingRef = useRef(false)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -293,9 +287,6 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
 
   const messages = isChat ? mergeMessages(latestMessages, older) : []
   const hasMore = olderHasMore ?? (payload.has_more === true)
-  const threadCount = typeof payload.thread_count === 'number' && payload.thread_count > 0
-    ? payload.thread_count
-    : messages.length
 
   useEffect(() => {
     mounted.current = true
@@ -307,6 +298,11 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
       if (armTimer.current) clearTimeout(armTimer.current)
     }
   }, [])
+
+  useEffect(() => {
+    setIconFailed(false)
+    setMiniIconFailed(false)
+  }, [iconUrl, appIconUrl])
 
   useEffect(() => {
     setOlder([])
@@ -472,15 +468,35 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
   const avatar = failed
     ? { className: 'avatar is-warn', style: undefined, text: '!' }
     : avatarProps(rawAppName || packageName, packageName)
-  const tagText = failed
-    ? ''
-    : isOtp
-      ? t('mobile.card.tagOtp')
-      : isChat
-        ? t('mobile.card.tagMessages', { count: threadCount })
-        : isSms
-          ? t('mobile.card.tagSms')
-          : t('mobile.card.tagNotice')
+  const avatarIconSrc = !failed && iconUrl && !iconFailed
+    ? iconUrl
+    : (!failed && appIconUrl && !miniIconFailed ? appIconUrl : '')
+  const miniIconSrc = !failed && appIconUrl && !miniIconFailed
+    ? appIconUrl
+    : (!failed && iconUrl && !iconFailed ? iconUrl : '')
+  const avatarContent = avatarIconSrc
+    ? (
+      <img
+        className="avatar-img"
+        src={avatarIconSrc}
+        alt=""
+        draggable={false}
+        onError={() => setIconFailed(true)}
+      />
+    )
+    : avatar.text
+  const miniContent = miniIconSrc
+    ? (
+      <img
+        className="avatar-img"
+        src={miniIconSrc}
+        alt=""
+        draggable={false}
+        onError={() => setMiniIconFailed(true)}
+      />
+    )
+    : avatar.text
+  const headerAppName = failed ? t('mobile.card.companionName') : (rawAppName || packageName || appName)
 
   const blockButton = (kind: BlockKind, label: string, confirmLabel: string) => (
     <button
@@ -501,30 +517,25 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
 
   return (
     <div className="ct-mobile-toast-card">
-      <div className="row-top">
-        <div className="who">
-          <div className={avatar.className} style={avatar.style} title={failed ? t('mobile.card.companionName') : (rawAppName || packageName)}>
-            {avatar.text}
+      <div className="nt-header">
+        <div className="nt-app">
+          <div
+            className={`${avatar.className} mini${miniIconSrc ? ' has-icon' : ''}`}
+            style={miniIconSrc ? undefined : avatar.style}
+            aria-hidden="true"
+          >
+            {miniContent}
           </div>
-          <div className="meta-col">
-            <div className="name-line">
-              <h2 className="sender" title={sender}>{sender}</h2>
-              {tagText && <span className="tag">{tagText}</span>}
-            </div>
-            {(clock || showLag) && (
-              <div className="time-row">
-                {clock && <p className="clock">{clock}</p>}
-                {showLag && (
-                  <span className="lag-badge">
-                    {IconWarn()}
-                    {lagLabel}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
+          <span className="nt-app-name" title={headerAppName}>{headerAppName}</span>
         </div>
-        <div className="ops">
+        <div className="nt-header-right">
+          {showLag && (
+            <span className="lag-badge">
+              {IconWarn()}
+              {lagLabel}
+            </span>
+          )}
+          {clock && <span className="clock">{clock}</span>}
           <button
             type="button"
             className="op op-close"
@@ -539,45 +550,59 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
           </button>
         </div>
       </div>
-      {!event.sticky && <div className={`bar${isHovered ? ' paused' : ''}`} />}
-      {isChat && messages.length ? (
-        <div className="thread-shell">
-          <div
-            className={`thread${threadExpanded ? ' is-expanded' : ''}`}
-            ref={threadRef}
-            onScroll={(scrollEvent) => {
-              if (scrollEvent.currentTarget.scrollTop < 48) void loadOlder()
-            }}
-            onWheel={(wheelEvent) => {
-              if (wheelEvent.deltaY >= 0) return
-              setThreadExpanded(true)
-              if (wheelEvent.currentTarget.scrollTop <= 8) void loadOlder()
-            }}
-          >
-            <div className="thread-inner">
-              {(hasMore || olderLoading) && (
-                <button
-                  type="button"
-                  className="thread-up"
-                  disabled={olderLoading}
-                  title={olderLoading ? t('mobile.card.loadingOlder') : t('mobile.card.loadOlder')}
-                  aria-label={olderLoading ? t('mobile.card.loadingOlder') : t('mobile.card.loadOlder')}
-                  onClick={(click) => {
-                    click.stopPropagation()
-                    void loadOlder()
-                  }}
-                >
-                  {olderLoading ? '…' : '>'}
-                </button>
-              )}
-              {threadItems}
-            </div>
-          </div>
+      {!event.sticky && (
+        <div key={`${event.id}-${event.revision}`} className={`bar${isHovered ? ' paused' : ''}`} />
+      )}
+      <div className="nt-body">
+        <div
+          className={`${avatar.className}${avatarIconSrc ? ' has-icon' : ''}`}
+          style={avatarIconSrc ? undefined : avatar.style}
+          title={failed ? t('mobile.card.companionName') : (rawAppName || packageName)}
+        >
+          {avatarContent}
         </div>
-      ) : body ? (
-        <p className="msg">{body}</p>
-      ) : null}
-      {isOtp && <div className="otp-chip">{otp}</div>}
+        <div className="nt-content">
+          <h2 className="sender" title={sender}>{sender}</h2>
+          {isChat && messages.length ? (
+            <div className="thread-shell">
+              <div
+                className={`thread${threadExpanded ? ' is-expanded' : ''}`}
+                ref={threadRef}
+                onScroll={(scrollEvent) => {
+                  if (scrollEvent.currentTarget.scrollTop < 48) void loadOlder()
+                }}
+                onWheel={(wheelEvent) => {
+                  if (wheelEvent.deltaY >= 0) return
+                  setThreadExpanded(true)
+                  if (wheelEvent.currentTarget.scrollTop <= 8) void loadOlder()
+                }}
+              >
+                <div className="thread-inner">
+                  {(hasMore || olderLoading) && (
+                    <button
+                      type="button"
+                      className="thread-up"
+                      disabled={olderLoading}
+                      title={olderLoading ? t('mobile.card.loadingOlder') : t('mobile.card.loadOlder')}
+                      aria-label={olderLoading ? t('mobile.card.loadingOlder') : t('mobile.card.loadOlder')}
+                      onClick={(click) => {
+                        click.stopPropagation()
+                        void loadOlder()
+                      }}
+                    >
+                      {olderLoading ? '…' : '>'}
+                    </button>
+                  )}
+                  {threadItems}
+                </div>
+              </div>
+            </div>
+          ) : body ? (
+            <p className="msg">{body}</p>
+          ) : null}
+          {isOtp && <div className="otp-chip">{otp}</div>}
+        </div>
+      </div>
       {!failed && !isOtp && replyable && !sent && (
         <form
           className="reply-box"
@@ -622,12 +647,6 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
           <div />
         )}
         <div className="foot-right">
-          {(deviceName || appName) && (
-            <div className="dev" title={deviceName || appName}>
-              {IconPhone()}
-              <span className="dev-name">{deviceName || appName || t('mobile.card.deviceFallback')}</span>
-            </div>
-          )}
           {!failed && !isTest && (canBlockApp || canBlockTitle) && (
             <div className="foot-actions">
               {canBlockApp && blockButton('app', t('mobile.card.blockApp'), t('mobile.card.confirmBlockApp'))}
