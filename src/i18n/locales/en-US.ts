@@ -258,6 +258,14 @@ export default {
   debug: {
     title: 'Media Detection Debug',
     toastDebugMode: 'Toast debug background',
+    mobileToastPreview: {
+      title: 'Catrace Link progress preview',
+      hint: 'Hover a card to pause its timer',
+      replay: 'Replay',
+      edge: 'Option 1 · hairline at edge',
+      ring: 'Option 2 · ring around close',
+      wash: 'Option 4 · fading card wash',
+    },
     specialDayPreview: {
       title: 'Special-day card preview',
       show: 'Show all special-day cards',

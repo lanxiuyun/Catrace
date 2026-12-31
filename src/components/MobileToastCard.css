@@ -13,6 +13,10 @@
   box-sizing: border-box;
 }
 
+.toast-root .toast-card.toast-card-mobile {
+  overflow: hidden;
+}
+
 /* Windows 11 notification-style header: small app badge + app name, right actions. */
 .ct-mobile-toast-card .nt-header {
   display: flex;
@@ -49,8 +53,8 @@
 .ct-mobile-toast-card .nt-body {
   display: flex;
   align-items: flex-start;
-  gap: 0.75rem;
-  margin-top: 0.625rem;
+  gap: 0.625rem;
+  margin-top: 0.4375rem;
   min-width: 0;
 }
 
@@ -176,8 +180,8 @@
 }
 
 .ct-mobile-toast-card .op {
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 1.375rem;
+  height: 1.375rem;
   border: none;
   background: transparent;
   border-radius: 0.375rem;
@@ -209,30 +213,108 @@
   display: block;
 }
 
-.ct-mobile-toast-card .bar {
-  height: 0.125rem;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--ct-cyan), var(--ct-success-soft));
-  transform-origin: left center;
-  animation: ct-mobile-card-shrink var(--toast-auto-hide-ms, 10000ms) linear forwards;
-  margin: 0.5rem 0 0;
+.ct-mobile-toast-card.progress-edge {
+  position: relative;
 }
 
-.ct-mobile-toast-card .bar.paused {
+.ct-mobile-toast-card.progress-edge .bar {
+  position: absolute;
+  left: -0.625rem;
+  right: -0.625rem;
+  bottom: -0.625rem;
+  height: 0.125rem;
+  overflow: hidden;
+}
+
+.ct-mobile-toast-card .bar::after {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: color-mix(in oklab, var(--ct-text-subtle) 55%, transparent);
+  transform-origin: left center;
+  animation: ct-mobile-card-shrink var(--toast-auto-hide-ms, 10000ms) linear forwards;
+}
+
+.ct-mobile-toast-card .bar.paused::after,
+.ct-mobile-toast-card .wash.paused {
   animation-play-state: paused;
 }
 
 @keyframes ct-mobile-card-shrink {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+/* 倒计时缩成关闭按钮外圈的细环，悬停时暂停。 */
+.ct-mobile-toast-card .op-close.has-progress {
+  position: relative;
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 50%;
+  color: var(--ct-text-muted);
+}
+
+.ct-mobile-toast-card .op-close.has-progress:hover {
+  background: var(--ct-surface-2);
+  color: var(--ct-text);
+}
+
+.ct-mobile-toast-card .op .close-progress {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  transform: rotate(-90deg);
+  pointer-events: none;
+  overflow: visible;
+}
+
+.ct-mobile-toast-card .close-progress circle {
+  fill: none;
+  stroke: color-mix(in oklab, var(--ct-text-subtle) 42%, transparent);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 0;
+}
+
+.ct-mobile-toast-card .close-progress.is-countdown circle {
+  animation: ct-mobile-ring-shrink var(--toast-auto-hide-ms, 10000ms) linear forwards;
+}
+
+.ct-mobile-toast-card .op-close.has-progress.paused .close-progress circle {
+  animation-play-state: paused;
+}
+
+@keyframes ct-mobile-ring-shrink {
   from {
-    transform: scaleX(1);
+    stroke-dashoffset: 0;
   }
   to {
-    transform: scaleX(0);
+    stroke-dashoffset: 101;
   }
 }
 
+.ct-mobile-toast-card.progress-wash {
+  position: relative;
+  isolation: isolate;
+}
+
+.ct-mobile-toast-card .wash {
+  position: absolute;
+  inset: -0.625rem;
+  z-index: -1;
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, var(--ct-text) 4%, transparent);
+  transform-origin: right center;
+  animation: ct-mobile-card-shrink var(--toast-auto-hide-ms, 10000ms) linear forwards;
+  pointer-events: none;
+}
+
 .ct-mobile-toast-card .msg {
-  margin: 0.25rem 0 0;
+  margin: 0.125rem 0 0;
   font-size: 0.875rem;
   line-height: 1.55;
   color: var(--ct-text-muted);
@@ -247,7 +329,7 @@
 
 .ct-mobile-toast-card .thread-shell {
   position: relative;
-  margin: 0.25rem 0 0;
+  margin: 0.125rem 0 0;
 }
 
 .ct-mobile-toast-card .thread {
@@ -417,7 +499,7 @@
 }
 
 .ct-mobile-toast-card .otp-chip {
-  margin-top: 0.5rem;
+  margin-top: 0.375rem;
   align-self: flex-start;
   padding: 0.3125rem 0.625rem;
   border-radius: 0.5rem;
@@ -525,14 +607,14 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 0.75rem;
-  margin-top: 0.875rem;
+  margin-top: 0.5rem;
 }
 
 .ct-mobile-toast-card .reply-box {
   display: flex;
   align-items: center;
   gap: 0.375rem;
-  margin: 0.75rem 0 0;
+  margin: 0.5rem 0 0;
 }
 
 .ct-mobile-toast-card .reply-input {
@@ -584,7 +666,7 @@
 }
 
 .ct-mobile-toast-card .mc-note {
-  margin: 0.5rem 0 0;
+  margin: 0.375rem 0 0;
   font-size: 0.75rem;
   line-height: 1.4;
   color: var(--ct-text-muted);
@@ -599,7 +681,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ct-mobile-toast-card .bar {
+  .ct-mobile-toast-card .bar::after,
+  .ct-mobile-toast-card .wash,
+  .ct-mobile-toast-card .close-progress circle {
     animation: none;
     opacity: 0.55;
   }

@@ -852,10 +852,6 @@ fn chat_thread_key(device_id: &str, package_name: &str, title: &str) -> String {
     format!("mobile:thread:{device_id}:{package_name}:{title}")
 }
 
-fn chat_message_timestamp(posted_at: i64, at: i64) -> i64 {
-    if posted_at > 0 { posted_at } else { at }
-}
-
 fn normalize_digit(ch: char) -> Option<char> {
     if ch.is_ascii_digit() {
         return Some(ch);
@@ -1322,7 +1318,10 @@ fn normalize_phone_event(raw: PhoneEventRaw) -> Result<NormalizedEvent, String> 
             } else {
                 title
             };
-            let posted_at = raw.posted_at.filter(|v| *v > 0).unwrap_or_else(now_ms);
+            let posted_at = raw
+                .posted_at
+                .filter(|v| *v > 0)
+                .ok_or_else(|| "missing or invalid postedAt".to_string())?;
             let icon_data_url = sanitize_icon_data_url(raw.icon_data_url.as_deref());
             let app_icon_data_url = sanitize_icon_data_url(raw.app_icon_data_url.as_deref());
             Ok(NormalizedEvent::Notification {
@@ -1962,7 +1961,6 @@ impl BridgeInner {
 
                 let (toast, replyable, reply_target) = if is_chat {
                     let chat_title = normalize_chat_title(&title);
-                    let message_at = chat_message_timestamp(posted_at, at);
                     let (thread_key, messages, total, has_more) = self.append_chat_message(
                         &device_id,
                         &package_name,
@@ -1970,7 +1968,7 @@ impl BridgeInner {
                         &chat_title,
                         &id,
                         &body,
-                        message_at,
+                        posted_at,
                     );
                     let replyable = raw_replyable;
                     let (sticky, auto_hide_ms) = card_timing(replyable, duration_sec);
@@ -2850,6 +2848,7 @@ impl BridgeInner {
                 "can_reply": false,
                 "replyable": false,
                 "test": true,
+                "posted_at": now_ms(),
                 "card_duration_sec": duration_sec,
                 "auto_hide_ms": auto_hide_ms,
             }),
@@ -3812,6 +3811,7 @@ mod tests {
         assert_eq!(toast.payload["replyable"], true);
         assert_eq!(toast.payload["reply_channel"], "notification");
         assert_eq!(toast.payload["reply_key"], "k1");
+        assert_eq!(toast.payload["posted_at"], 1700000000000i64);
 
         // long-poll waits for a reply command queued by the toast card
         let port = base_port;
@@ -3888,7 +3888,7 @@ mod tests {
             port,
             "/v1/mobile/events",
             "test-token",
-            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.android.mms","appName":"信息","title":"10086","body":"话费账单","canReply":false,"replyKey":""}"#,
+            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.android.mms","appName":"信息","title":"10086","body":"话费账单","postedAt":1700000000000,"canReply":false,"replyKey":""}"#,
         );
         assert_eq!(status, 200);
         let toast = bridge.published.lock().unwrap().last().cloned().unwrap();
@@ -3901,7 +3901,7 @@ mod tests {
             port,
             "/v1/mobile/events",
             "test-token",
-            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.news","appName":"新闻","title":"今日头条","body":"内容","canReply":false,"replyKey":""}"#,
+            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.news","appName":"新闻","title":"今日头条","body":"内容","postedAt":1700000000000,"canReply":false,"replyKey":""}"#,
         );
         assert_eq!(status, 200);
         let toast = bridge.published.lock().unwrap().last().cloned().unwrap();
@@ -3923,6 +3923,24 @@ mod tests {
             r#"{"type":"presence","deviceId":"d1","screenOn":"yes"}"#,
         );
         assert_eq!(status, 400);
+        let (status, _) = post_json(
+            port,
+            "/v1/mobile/events",
+            "test-token",
+            r#"{"type":"notification","deviceId":"d1","title":"标题","body":"内容"}"#,
+        );
+        assert_eq!(status, 400, "notification without postedAt is rejected");
+        let (status, _) = post_json(
+            port,
+            "/v1/mobile/events",
+            "test-token",
+            r#"{"type":"notification","deviceId":"d1","title":"标题","body":"内容","postedAt":0}"#,
+        );
+        assert_eq!(status, 400, "notification with invalid postedAt is rejected");
+        assert!(
+            bridge.published.lock().unwrap().is_empty(),
+            "rejected notifications must not be published"
+        );
         let (status, _) = get_request(port, "/nope", Some("test-token"));
         assert_eq!(status, 404);
         let (status, body) = get_request(port, "/v1/mobile/commands?deviceId=d1&wait=0", Some("test-token"));
@@ -3971,6 +3989,7 @@ mod tests {
         let test_toast = bridge.published.lock().unwrap().last().cloned().unwrap();
         assert_eq!(test_toast.event_type, "mobile.notification");
         assert_eq!(test_toast.payload["test"], true);
+        assert!(test_toast.payload["posted_at"].as_i64().unwrap() > 0);
         assert!(!test_toast.sticky);
 
         // invalid port rejected
@@ -4215,19 +4234,19 @@ mod tests {
 
         let before = count();
         let (status, _) = post(
-            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.news","appName":"新闻","title":"今日头条","body":"内容","canReply":false,"replyKey":""}"#,
+            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.news","appName":"新闻","title":"今日头条","body":"内容","postedAt":1700000000000,"canReply":false,"replyKey":""}"#,
         );
         assert_eq!(status, 200);
         assert_eq!(count(), before, "blocked app is dropped");
 
         let (status, _) = post(
-            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.mail","appName":"邮件","title":"限时广告 促销","body":"内容","canReply":false,"replyKey":""}"#,
+            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.mail","appName":"邮件","title":"限时广告 促销","body":"内容","postedAt":1700000000000,"canReply":false,"replyKey":""}"#,
         );
         assert_eq!(status, 200);
         assert_eq!(count(), before, "blocked title substring is dropped");
 
         let (status, _) = post(
-            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.cal","appName":"日历","title":"会议","body":"下午三点","canReply":false,"replyKey":""}"#,
+            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.cal","appName":"日历","title":"会议","body":"下午三点","postedAt":1700000000000,"canReply":false,"replyKey":""}"#,
         );
         assert_eq!(status, 200);
         let toast = bridge.published.lock().unwrap().last().cloned().unwrap();
@@ -4237,7 +4256,7 @@ mod tests {
         assert!(!toast.sticky);
 
         let (status, _) = post(
-            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.android.mms","appName":"信息","title":"95588","body":"您的验证码是 654321","canReply":false,"replyKey":""}"#,
+            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.android.mms","appName":"信息","title":"95588","body":"您的验证码是 654321","postedAt":1700000000000,"canReply":false,"replyKey":""}"#,
         );
         assert_eq!(status, 200);
         let otp = bridge.published.lock().unwrap().last().cloned().unwrap();
@@ -4261,7 +4280,7 @@ mod tests {
         assert!(deferred.only_push_when_active);
         let before = count();
         let (status, _) = post(
-            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.cal","appName":"日历","title":"待办","body":"记得喝水","canReply":false,"replyKey":""}"#,
+            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.cal","appName":"日历","title":"待办","body":"记得喝水","postedAt":1700000000000,"canReply":false,"replyKey":""}"#,
         );
         assert_eq!(status, 200);
         std::thread::sleep(Duration::from_millis(420));
@@ -4278,7 +4297,7 @@ mod tests {
 
         bridge.active_on.store(false, Ordering::SeqCst);
         let (status, _) = post(
-            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.cal","appName":"日历","title":"离线消息","body":"稍后看","canReply":false,"replyKey":""}"#,
+            r#"{"type":"notification","deviceId":"dev-1","packageName":"com.example.cal","appName":"日历","title":"离线消息","body":"稍后看","postedAt":1700000000000,"canReply":false,"replyKey":""}"#,
         );
         assert_eq!(status, 200);
         assert_eq!(count(), before + 1);

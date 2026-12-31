@@ -375,7 +375,7 @@ test('mobile OTP card shows the code with copy action and no reply form', async 
   const html = renderToStaticMarkup(tree)
   assert.match(html, /otp-chip/)
   assert.match(html, /654321/)
-  assert.match(html, /class="bar/)
+  assert.match(html, /close-progress/)
   assert.equal(descendants(tree).some(item => item.type === 'input'), false)
   const copyButton = buttons(tree).find(item => item.props.className === 'copy-btn')
   copyButton.props.onClick({ stopPropagation() {} })

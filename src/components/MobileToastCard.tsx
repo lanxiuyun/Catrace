@@ -13,7 +13,10 @@ export interface MobileToastCardProps {
   event: BusEvent
   isHovered?: boolean
   onClose?: () => void
+  progressStyle?: MobileToastProgressStyle
 }
+
+export type MobileToastProgressStyle = 'edge' | 'ring' | 'wash'
 
 interface MobilePayload {
   mode?: string
@@ -223,7 +226,7 @@ function IconWarn() {
 }
 
 /** Phone notification card modeled on SmsForwarder: avatar, tag, time, OTP chip, chat thread, footer actions. */
-export default function MobileToastCard({ event, isHovered, onClose }: MobileToastCardProps) {
+export default function MobileToastCard({ event, isHovered, onClose, progressStyle = 'ring' }: MobileToastCardProps) {
   const t = useT()
   const payload = (event.payload && typeof event.payload === 'object' ? event.payload : {}) as MobilePayload
   const failed = payload.mode === 'reply_failed'
@@ -251,13 +254,15 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
   const canBlockTitle = !failed && !isTest && !!sender
   const postedAt = typeof payload.posted_at === 'number' && payload.posted_at > 0
     ? payload.posted_at
-    : (event.created_at || 0)
+    : 0
   const clock = formatClockSeconds(postedAt)
   const lagMs = postedAt > 0 ? Math.max(0, Date.now() - postedAt) : 0
   const showLag = !failed && postedAt > 0 && (payload.deferred === true || lagMs >= LAG_BADGE_MS)
   const lagLabel = payload.deferred === true && lagMs < LAG_BADGE_MS
     ? t('mobile.card.deferred')
     : t('mobile.card.delay', { duration: formatDuration(lagMs, t) })
+  const showRingProgress = progressStyle === 'ring'
+  const ringCountsDown = showRingProgress && !event.sticky
 
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
@@ -517,7 +522,10 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
   )
 
   return (
-    <div className="ct-mobile-toast-card">
+    <div className={`ct-mobile-toast-card progress-${progressStyle}`}>
+      {progressStyle === 'wash' && !event.sticky && (
+        <div key={`wash-${event.id}-${event.revision}`} className={`wash${isHovered ? ' paused' : ''}`} aria-hidden="true" />
+      )}
       <div className="nt-header">
         <div className="nt-app">
           <div
@@ -539,7 +547,7 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
           {clock && <span className="clock">{clock}</span>}
           <button
             type="button"
-            className="op op-close"
+            className={`op op-close${showRingProgress ? ' has-progress' : ''}${ringCountsDown && isHovered ? ' paused' : ''}`}
             title={t('common.close')}
             aria-label={t('common.close')}
             onClick={(click) => {
@@ -547,11 +555,21 @@ export default function MobileToastCard({ event, isHovered, onClose }: MobileToa
               onCloseRef.current?.()
             }}
           >
+            {showRingProgress && (
+              <svg
+                key={`${event.id}-${event.revision}`}
+                className={`close-progress${ringCountsDown ? ' is-countdown' : ''}`}
+                viewBox="0 0 22 22"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="10" pathLength="100" />
+              </svg>
+            )}
             {IconClose()}
           </button>
         </div>
       </div>
-      {!event.sticky && (
+      {!event.sticky && progressStyle === 'edge' && (
         <div key={`${event.id}-${event.revision}`} className={`bar${isHovered ? ' paused' : ''}`} />
       )}
       <div className="nt-body">

@@ -258,6 +258,14 @@ export default {
   debug: {
     title: '媒体检测调试',
     toastDebugMode: 'Toast 调试背景',
+    mobileToastPreview: {
+      title: 'Catrace Link 进度样式预览',
+      hint: '悬停卡片暂停倒计时',
+      replay: '重新播放',
+      edge: '方案一 · 贴边细线',
+      ring: '方案二 · 关闭按钮环形进度',
+      wash: '方案四 · 整卡淡色退去',
+    },
     specialDayPreview: {
       title: '节日卡片预览',
       show: '显示全部节日卡片',

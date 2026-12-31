@@ -89,6 +89,7 @@ export default function ReminderToast() {
         const classes = ['toast-card']
         if (item.visible) classes.push('visible')
         if (item.leaving) classes.push('leaving')
+        if (item.kind === 'mobile') classes.push('toast-card-mobile')
         if (item.kind === 'update') classes.push('toast-card-update')
         if (item.kind === 'rest-timer') classes.push('toast-card-rest-timer')
         if (item.kind === 'sdk') classes.push('toast-card-sdk')

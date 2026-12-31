@@ -76,7 +76,7 @@ html.reminder-transparent #app { background: transparent !important; }
   max-height: 37.5rem;
   background: var(--ct-surface);
   border-radius: 0.5rem;
-  padding: 0.75rem;
+  padding: 0.625rem;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
