@@ -85,7 +85,8 @@
 .ct-debug-special-date { display: block; margin: 0 0 0.375rem 0.125rem; color: var(--ct-text-subtle); font-size: 0.6875rem; font-variant-numeric: tabular-nums; }
 
 .ct-debug-toast-preview-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.ct-debug-toast-preview-row .ct-debug-row-desc { margin: 0; }
+.ct-debug-toast-preview-row .ct-debug-row-desc { margin: 0; flex: 1 1 auto; min-width: 0; }
+.ct-debug-toast-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
 
 .ct-mobile-preview-grid { display: flex; flex-wrap: wrap; gap: 1rem; padding: 1rem; border-radius: 0.875rem; background: var(--ct-surface-2); }
 .ct-mobile-preview-item { flex: 0 1 22.5rem; min-width: 0; max-width: 100%; }

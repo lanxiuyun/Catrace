@@ -2858,6 +2858,47 @@ impl BridgeInner {
             .map(|_| ())
             .map_err(|e| format!("发布测试通知失败：{e}"))
     }
+
+    pub fn send_test_otp(&self) -> Result<(), String> {
+        let duration_sec = self
+            .config
+            .read()
+            .map(|c| c.card_duration_sec)
+            .unwrap_or(DEFAULT_CARD_DURATION_SEC);
+        let (sticky, auto_hide_ms) = card_timing(false, duration_sec);
+        let title = "短信";
+        let body = "【示例应用】验证码：123456，有效期 5 分钟，如非本人操作，请忽略。";
+        let otp = extract_otp(title, body).ok_or_else(|| "测试验证码解析失败".to_string())?;
+        let toast = OutgoingToast {
+            event_type: "mobile.notification".into(),
+            kind: "mobile".into(),
+            title: title.into(),
+            body: body.into(),
+            level: EventLevel::Info,
+            sticky,
+            payload: json!({
+                "notice_kind": "otp",
+                "device_id": "test-device",
+                "device_name": "测试手机",
+                "package_name": "com.android.mms",
+                "app_name": "短信",
+                "title": title,
+                "body": body,
+                "reply_key": "",
+                "reply_channel": "notification",
+                "can_reply": false,
+                "replyable": false,
+                "posted_at": now_ms(),
+                "card_duration_sec": duration_sec,
+                "auto_hide_ms": auto_hide_ms,
+                "otp": otp,
+            }),
+            dedupe_key: Some(format!("mobile:test-otp:{}", now_ms())),
+        };
+        (self.publish)(toast)
+            .map(|_| ())
+            .map_err(|e| format!("发布验证码测试通知失败：{e}"))
+    }
 }
 
 fn start_pending_flusher(inner: &Arc<BridgeInner>) {
@@ -3347,6 +3388,11 @@ pub fn send_mobile_bridge_test(state: State<'_, Arc<BridgeInner>>) -> Result<(),
 }
 
 #[tauri::command]
+pub fn send_mobile_bridge_otp_test(state: State<'_, Arc<BridgeInner>>) -> Result<(), String> {
+    state.send_test_otp()
+}
+
+#[tauri::command]
 pub fn reply_mobile_bridge(
     state: State<'_, Arc<BridgeInner>>,
     event_id: String,
@@ -3356,8 +3402,9 @@ pub fn reply_mobile_bridge(
 }
 
 /// Builds the EventBus publish closure used by the running host.
-pub fn bus_publisher(bus: EventBus) -> PublishFn {
-    Arc::new(move |toast: OutgoingToast| {
+pub fn bus_publisher(bus: EventBus, app: tauri::AppHandle) -> PublishFn {
+    Arc::new(move |mut toast: OutgoingToast| {
+        copy_otp_to_clipboard(&app, &mut toast);
         let event = BusEvent {
             id: String::new(),
             event_type: toast.event_type,
@@ -3384,6 +3431,39 @@ pub fn bus_publisher(bus: EventBus) -> PublishFn {
         bus.upsert_by_dedupe_key(event)
             .map(|published| published.id)
     })
+}
+
+/// Copies a detected verification code to the clipboard before its toast appears.
+fn copy_otp_to_clipboard(app: &tauri::AppHandle, toast: &mut OutgoingToast) {
+    let Some(payload) = toast.payload.as_object_mut() else {
+        return;
+    };
+    if payload.get("notice_kind").and_then(|value| value.as_str()) != Some("otp") {
+        return;
+    }
+    let Some(code) = payload
+        .get("otp")
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+    else {
+        return;
+    };
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    match app.clipboard().write_text(code.clone()) {
+        Ok(()) => {
+            payload.insert("otp_copied".into(), json!(true));
+            log_info!(
+                "mobile-bridge",
+                "otp copied to clipboard: len={}",
+                code.len()
+            );
+        }
+        Err(error) => {
+            log_warn!("mobile-bridge", "copy otp to clipboard failed: {}", error);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -4205,6 +4285,33 @@ mod tests {
         assert_eq!(extract_otp("订单", "订单号 20261229 已发货"), None);
         assert_eq!(extract_otp("验证码", "验证码 123"), None);
         assert_eq!(extract_otp("验证码", "验证码 123456789"), None);
+        // Real-world SMS shapes captured from a Xiaomi/HyperOS 3 phone.
+        assert_eq!(
+            extract_otp(
+                "短信",
+                "【豆包】验证码169886，用于手机验证码登录，5分钟内有效。验证码提供给他人可能导致账号被盗，请勿泄露，谨防被骗。"
+            )
+            .as_deref(),
+            Some("169886")
+        );
+        assert_eq!(
+            extract_otp(
+                "短信",
+                "【深度求索】验证码：631024，有效期 5 分钟，如非本人操作，请忽略。"
+            )
+            .as_deref(),
+            Some("631024")
+        );
+    }
+
+    #[test]
+    fn otp_test_toast_carries_code() {
+        let bridge = start_test_bridge(Duration::from_secs(30));
+        bridge.inner.send_test_otp().unwrap();
+        let toast = bridge.published.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(toast.payload["notice_kind"], "otp");
+        assert_eq!(toast.payload["otp"], "123456");
+        assert!(toast.payload.get("test").is_none());
     }
 
     #[test]

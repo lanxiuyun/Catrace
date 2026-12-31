@@ -455,6 +455,10 @@
   color: var(--ct-success-strong);
 }
 
+.ct-mobile-toast-card .copy-btn.is-ok {
+  color: var(--ct-success-strong);
+}
+
 .ct-mobile-toast-card .copy-btn svg {
   width: 0.9375rem;
   height: 0.9375rem;

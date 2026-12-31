@@ -29,6 +29,7 @@ interface MobilePayload {
   replyable?: boolean
   notice_kind?: string
   otp?: string
+  otp_copied?: boolean
   thread_key?: string
   thread_count?: number
   messages?: unknown
@@ -199,6 +200,12 @@ function IconCopy() {
   )
 }
 
+function IconCheck() {
+  return svgIcon(
+    <path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />,
+  )
+}
+
 function IconBan() {
   return svgIcon(
     <>
@@ -241,12 +248,13 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
     : ''
   const otp = String(payload.otp || '').trim()
   const isOtp = !failed && noticeKind === 'otp' && !!otp
+  const autoCopiedOtp = isOtp && payload.otp_copied === true
   const isChat = !failed && noticeKind === 'chat'
   const threadKey = String(payload.thread_key || '').trim()
   const latestMessages = parseMessages(payload.messages)
   const isTest = payload.test === true
-  const canBlockApp = !failed && !isTest && !!(rawAppName || packageName)
-  const canBlockTitle = !failed && !isTest && !!sender
+  const canBlockApp = !failed && !!(rawAppName || packageName)
+  const canBlockTitle = !failed && !!sender
   const postedAt = typeof payload.posted_at === 'number' && payload.posted_at > 0
     ? payload.posted_at
     : 0
@@ -399,6 +407,10 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
 
   const runBlock = async (kind: BlockKind) => {
     if (blocking) return
+    if (isTest) {
+      onCloseRef.current?.()
+      return
+    }
     setBlocking(kind)
     setActionError('')
     try {
@@ -496,6 +508,7 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
     )
     : avatar.text
   const headerAppName = failed ? t('mobile.card.companionName') : (rawAppName || packageName || appName)
+  const showOtpCopied = autoCopiedOtp || copiedOtp
 
   const blockButton = (kind: BlockKind, label: string, confirmLabel: string) => (
     <button
@@ -632,14 +645,15 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
         {isOtp ? (
           <button
             type="button"
-            className="copy-btn"
+            className={`copy-btn${showOtpCopied ? ' is-ok' : ''}`}
+            title={showOtpCopied ? t('mobile.card.copiedToClipboard') : t('mobile.card.copyCode')}
             onClick={(click) => {
               click.stopPropagation()
               void copyOtp()
             }}
           >
-            {IconCopy()}
-            {copiedOtp ? t('mobile.card.copied') : t('mobile.card.copyCode')}
+            {showOtpCopied ? IconCheck() : IconCopy()}
+            {showOtpCopied ? t('mobile.card.copiedToClipboard') : t('mobile.card.copyCode')}
           </button>
         ) : (
           <div />

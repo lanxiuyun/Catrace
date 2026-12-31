@@ -1088,7 +1088,7 @@ pub fn run() {
             let mobile_state = mobile_bridge::BridgeInner::new(
                 db.clone(),
                 mobile_bridge::tauri_config_store(app.app_handle().clone()),
-                mobile_bridge::bus_publisher(mobile_bus),
+                mobile_bridge::bus_publisher(mobile_bus, app.app_handle().clone()),
                 Arc::new(move || mobile_bridge::record_phone_activity(&mobile_activity_db)),
                 Arc::new(move || {
                     let guard = mobile_active_state.lock().unwrap_or_else(|e| e.into_inner());
@@ -1378,6 +1378,7 @@ pub fn run() {
             mobile_bridge::remove_mobile_device,
             mobile_bridge::rotate_mobile_bridge_token,
             mobile_bridge::send_mobile_bridge_test,
+            mobile_bridge::send_mobile_bridge_otp_test,
             mobile_bridge::reply_mobile_bridge,
             notification_listener::get_notification_forward_status,
             notification_listener::set_notification_forward_enabled,
