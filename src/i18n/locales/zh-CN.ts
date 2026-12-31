@@ -258,6 +258,12 @@ export default {
   debug: {
     title: '媒体检测调试',
     toastDebugMode: 'Toast 调试背景',
+    toastBatchPreview: {
+      title: 'Toast 卡片预览',
+      description: '通过真实 Toast 窗口同时弹出内置卡片，预览卡片操作不会执行真实提醒或更新。',
+      showAll: '弹出所有卡片',
+      loading: '正在弹出…',
+    },
     mobileToastPreview: {
       title: 'Catrace Link 进度样式预览',
       hint: '悬停卡片暂停倒计时',

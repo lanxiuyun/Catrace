@@ -17,12 +17,13 @@ function CardContent({ item, controller }: { item: ToastItem; controller: ToastC
   const onClose = () => { void controller.handleClose(item) }
   if (item.kind === 'rest') return <RestToastCard
     title={item.title} body={item.body} isHovered={item.isHovered} onClose={onClose}
-    onSnooze={(minutes) => { void controller.handleSnooze(item, minutes) }}
-    onSkip={() => { void controller.handleSkip(item) }}
+    onSnooze={item.testPreview ? undefined : (minutes) => { void controller.handleSnooze(item, minutes) }}
+    onSkip={item.testPreview ? undefined : () => { void controller.handleSkip(item) }}
   />
   if (item.kind === 'update') return <UpdateToastCard
     version={item.version} updateBody={item.updateBody} showUpdateBody={item.showUpdateBody}
     updateInstalling={item.updateInstalling} downloadProgress={item.downloadProgress}
+    testPreview={item.testPreview}
     onClose={onClose} onToggleDetails={() => controller.toggleUpdateDetails(item)}
     onResize={controller.resize.scheduleWindowResize}
     onInstall={(source) => { void controller.handleUpdateInstall(item, source) }}

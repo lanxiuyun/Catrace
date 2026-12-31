@@ -50,6 +50,7 @@ export interface ToastItem {
   restStartTs?: number
   restStreak?: number
   isComplete?: boolean
+  testPreview?: boolean
   endTimer?: ReturnType<typeof setTimeout> | null
   // Event Bus correlation
   eventId?: string
@@ -81,6 +82,7 @@ export interface AddNotificationPayload {
   boundary?: number
   title?: string
   body?: string
+  testPreview?: boolean
   version?: string
   updateBody?: string
   event?: string

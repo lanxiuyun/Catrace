@@ -258,6 +258,12 @@ export default {
   debug: {
     title: 'Media Detection Debug',
     toastDebugMode: 'Toast debug background',
+    toastBatchPreview: {
+      title: 'Toast card preview',
+      description: 'Show all built-in cards in the real Toast window. Preview actions do not run real reminders or updates.',
+      showAll: 'Show all cards',
+      loading: 'Showing…',
+    },
     mobileToastPreview: {
       title: 'Catrace Link progress preview',
       hint: 'Hover a card to pause its timer',

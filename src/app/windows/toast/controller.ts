@@ -75,6 +75,7 @@ export function createToastController(rootRef: ElementRef, stackRef: ElementRef,
       specialTag: payload.tag, specialIcon: payload.icon, specialCategory: payload.category,
       appName: payload.appName, iconUrl: payload.iconUrl,
       notificationActions: payload.notificationActions, bodyClickable: payload.bodyClickable,
+      testPreview: payload.testPreview,
     }
     items.current = [...items.current, item]
     frames.request(() => {
@@ -102,7 +103,7 @@ export function createToastController(rootRef: ElementRef, stackRef: ElementRef,
     if (disposed || !item || item.leaving) return
     timers.stopTimer(item)
     if (item.endTimer) { clearTimeout(item.endTimer); item.endTimer = null }
-    if (item.kind === 'rest-timer') restTimer.stopRestPoll()
+    if (item.kind === 'rest-timer' && !item.testPreview) restTimer.stopRestPoll()
     if (!animate) { doRemoveCard(id); return }
     // Keep the original class-only exit. Fixed-position FLIP freezes transparent WebView2.
     item.leaving = true
