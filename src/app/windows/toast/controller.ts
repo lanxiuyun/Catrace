@@ -141,7 +141,7 @@ export function createToastController(rootRef: ElementRef, stackRef: ElementRef,
   }
 
   async function handleClose(item: ToastItem) {
-    if (item.kind === 'rest-timer') {
+    if (item.kind === 'rest-timer' && !item.testPreview) {
       try { await dismissRestTimer() } catch { /* Bus resolve remains the UI dismissal path. */ }
     }
     if (!isAlive(item)) return

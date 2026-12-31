@@ -49,16 +49,6 @@ function previewEvents(): (Partial<BusEvent> & Pick<BusEvent, 'event_type' | 'ki
       dedupe_key: 'debug.toast-preview.rest-timer',
     },
     {
-      event_type: 'app.update.available',
-      kind: 'update',
-      title: '发现新版本',
-      body: '更新卡片预览',
-      level: 'warning',
-      sticky: true,
-      payload: { version: '26.12.1', updateBody: '改进提醒卡片与通知显示。', test_preview: true },
-      dedupe_key: 'debug.toast-preview.update',
-    },
-    {
       event_type: 'system.notification.forwarded',
       kind: 'notification',
       title: '系统通知卡片',
