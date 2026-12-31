@@ -22,7 +22,8 @@ const THEMES = {
   life: {
     title: 'var(--ct-info)', body: 'var(--ct-info)',
     iconBg: 'rgba(0, 82, 217, 0.08)',
-    bg: 'linear-gradient(135deg, var(--ct-info-soft) 0%, var(--ct-info-soft) 60%, var(--ct-info-soft) 100%)',
+    // 混入不透明 surface：HeroUI 的 --accent-soft 是 12–15% 透明色，直接铺底会透出桌面。
+    bg: 'color-mix(in oklab, var(--ct-info) 10%, var(--ct-surface))',
     border: 'rgba(0, 82, 217, 0.14)', shadow: 'rgba(0, 82, 217, 0.12)',
   },
 } as const

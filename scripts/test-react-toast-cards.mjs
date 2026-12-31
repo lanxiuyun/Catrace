@@ -467,6 +467,8 @@ test('rest timer clamps progress and each SVG uses unique definitions; special d
   assert.notEqual(complete.match(/id="(rest-progress-gradient-[^"]+)"/)[1], empty.match(/id="(rest-progress-gradient-[^"]+)"/)[1])
   const special = h.render('SpecialDayToastCard', { title: 'Day', body: 'Text', tag: 'Tag', icon: 'CN', category: 'history' })
   assert.match(renderToStaticMarkup(special), /class="cn-flag"/)
+  const lifeSpecial = renderToStaticMarkup(h.render('SpecialDayToastCard', { title: 'Day', body: 'Text', icon: '🎉', category: 'life' }, 'life'))
+  assert.match(lifeSpecial, /background:color-mix\(in oklab, var\(--ct-info\) 10%, var\(--ct-surface\)\)/, 'life card must use an opaque tinted background')
   let closed = 0
   const timer = h.render('RestTimerToastCard', { title: 'Timer', body: 'Resting', restStreak: 1, breakMinutes: 5, onClose: () => closed++ })
   buttons(timer)[0].props.onClick({ stopPropagation() {} })
