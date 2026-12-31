@@ -93,8 +93,6 @@
 /* 三个操作按钮等宽铺满，保持改造前的操作区占位 */
 .ct-rest-toast-card .actions .button {
   flex: 1 1 0;
-  height: 1.75rem;
-  padding: 0 0.5rem;
 }
 
 .ct-rest-toast-card .actions .button:active {

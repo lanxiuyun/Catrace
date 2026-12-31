@@ -413,7 +413,7 @@ export function PluginCenter({ builtins }: Props) {
                   <span>{t('plugins.external.openDir')}</span>
                 </Button>
                 <Tooltip delay={300}>
-                  <Button isIconOnly variant="ghost" size="sm" className="ct-market-toolbar-icon" aria-label={refreshLabel} isDisabled={refreshing} onClick={refreshActiveTab}><RefreshCw size={15} className={refreshing ? 'ct-market-spin' : undefined} aria-hidden="true" /></Button>
+                  <Button isIconOnly variant="ghost" size="sm" aria-label={refreshLabel} isDisabled={refreshing} onClick={refreshActiveTab}><RefreshCw size={15} className={refreshing ? 'ct-market-spin' : undefined} aria-hidden="true" /></Button>
                   <Tooltip.Content>{refreshLabel}</Tooltip.Content>
                 </Tooltip>
               </div>

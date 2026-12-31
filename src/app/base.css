@@ -49,3 +49,14 @@ textarea,
 .card--default {
   background-color: var(--ct-card-bg);
 }
+
+.button.button--sm {
+  height: 1.75rem;
+  padding: 0 0.5rem;
+}
+
+.button--sm.button--icon-only {
+  width: 1.75rem;
+  flex-shrink: 0;
+  padding: 0;
+}
