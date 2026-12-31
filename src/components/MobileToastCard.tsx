@@ -7,6 +7,7 @@ import {
 } from '../api/tauri'
 import { useT } from '../app/i18n'
 import type { BusEvent } from '../types/event'
+import { ToastCloseButton } from './ToastCloseButton'
 import './MobileToastCard.css'
 
 export interface MobileToastCardProps {
@@ -198,12 +199,6 @@ function IconCopy() {
   )
 }
 
-function IconClose() {
-  return svgIcon(
-    <path d="M7 7l10 10M17 7L7 17" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />,
-  )
-}
-
 function IconBan() {
   return svgIcon(
     <>
@@ -261,8 +256,6 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
   const lagLabel = payload.deferred === true && lagMs < LAG_BADGE_MS
     ? t('mobile.card.deferred')
     : t('mobile.card.delay', { duration: formatDuration(lagMs, t) })
-  const showRingProgress = progressStyle === 'ring'
-  const ringCountsDown = showRingProgress && !event.sticky
 
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
@@ -545,28 +538,12 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
             </span>
           )}
           {clock && <span className="clock">{clock}</span>}
-          <button
-            type="button"
-            className={`op op-close${showRingProgress ? ' has-progress' : ''}${ringCountsDown && isHovered ? ' paused' : ''}`}
-            title={t('common.close')}
-            aria-label={t('common.close')}
-            onClick={(click) => {
-              click.stopPropagation()
-              onCloseRef.current?.()
-            }}
-          >
-            {showRingProgress && (
-              <svg
-                key={`${event.id}-${event.revision}`}
-                className={`close-progress${ringCountsDown ? ' is-countdown' : ''}`}
-                viewBox="0 0 22 22"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="10" pathLength="100" />
-              </svg>
-            )}
-            {IconClose()}
-          </button>
+          <ToastCloseButton
+            onClose={onClose}
+            countdown={progressStyle === 'ring' && !event.sticky}
+            isHovered={isHovered}
+            countdownKey={`${event.id}-${event.revision}`}
+          />
         </div>
       </div>
       {!event.sticky && progressStyle === 'edge' && (

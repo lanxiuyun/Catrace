@@ -17,6 +17,7 @@ function CardContent({ item, controller }: { item: ToastItem; controller: ToastC
   const onClose = () => { void controller.handleClose(item) }
   if (item.kind === 'rest') return <RestToastCard
     title={item.title} body={item.body} isHovered={item.isHovered} onClose={onClose}
+    countdownKey={item.countdownKey}
     onSnooze={item.testPreview ? undefined : (minutes) => { void controller.handleSnooze(item, minutes) }}
     onSkip={item.testPreview ? undefined : () => { void controller.handleSkip(item) }}
   />
@@ -38,6 +39,7 @@ function CardContent({ item, controller }: { item: ToastItem; controller: ToastC
   />
   if (item.kind === 'notification') return <NotificationToastCard
     appName={item.appName} icon={item.iconUrl} title={item.title} body={item.body}
+    countdownKey={item.countdownKey}
     isHovered={item.isHovered} actions={item.notificationActions} bodyAction={item.bodyClickable}
     onClose={onClose} onAction={(action) => { void controller.handleNotificationAction(item, action) }}
     onActivate={() => { void controller.activateNotification(item) }}
@@ -53,6 +55,7 @@ function CardContent({ item, controller }: { item: ToastItem; controller: ToastC
   }
   if (item.kind === 'sdk' || !isBuiltinKind(item.kind)) return <SdkToastCard
     title={item.title} body={item.body} level={item.level} isHovered={item.isHovered}
+    countdownKey={item.countdownKey}
     sticky={!!item.sticky} progress={item.sdkProgress} actions={item.sdkActions}
     onClose={onClose} onAction={(actionId) => controller.handleSdkAction(item, actionId)}
   />

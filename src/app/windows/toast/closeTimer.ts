@@ -5,9 +5,10 @@ import type { ToastItems } from './toastState'
 export function createToastCloseTimer(items: ToastItems, onExpire: (item: ToastItem) => void) {
   function startTimer(item: ToastItem) {
     if (item.leaving || (item.isHovered && !item.sticky)) return
-    stopTimer(item)
+    if (item.closeTimer !== null) clearTimeout(item.closeTimer)
     item.lastStartAt = Date.now()
     if (!(item.totalMs > 0)) item.totalMs = item.remainingMs
+    if (item.remainingMs === item.totalMs) item.countdownKey = (item.countdownKey ?? 0) + 1
     item.closeTimer = setTimeout(() => onExpire(item), item.remainingMs)
   }
 

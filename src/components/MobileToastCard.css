@@ -179,43 +179,6 @@
   margin-right: -0.25rem;
 }
 
-.ct-mobile-toast-card .op {
-  width: 1.375rem;
-  height: 1.375rem;
-  border: none;
-  background: transparent;
-  border-radius: 0.375rem;
-  color: var(--ct-text-subtle);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-}
-
-.ct-mobile-toast-card .op:hover {
-  background: var(--ct-surface-2);
-  color: var(--ct-text-muted);
-}
-
-.ct-mobile-toast-card .op-close {
-  width: 1.375rem;
-  height: 1.375rem;
-  border-radius: 50%;
-  color: var(--ct-text-subtle);
-}
-
-.ct-mobile-toast-card .op-close:hover {
-  background: var(--ct-error-soft);
-  color: var(--ct-error);
-}
-
-.ct-mobile-toast-card .op svg {
-  width: 0.875rem;
-  height: 0.875rem;
-  display: block;
-}
-
 .ct-mobile-toast-card.progress-edge {
   position: relative;
 }
@@ -247,57 +210,6 @@
 @keyframes ct-mobile-card-shrink {
   from { transform: scaleX(1); }
   to { transform: scaleX(0); }
-}
-
-/* 倒计时缩成关闭按钮外圈的细环，悬停时暂停。 */
-.ct-mobile-toast-card .op-close.has-progress {
-  position: relative;
-  width: 1.375rem;
-  height: 1.375rem;
-  border-radius: 50%;
-  color: var(--ct-text-subtle);
-}
-
-.ct-mobile-toast-card .op-close.has-progress:hover {
-  background: var(--ct-error-soft);
-  color: var(--ct-error);
-}
-
-.ct-mobile-toast-card .op .close-progress {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
-  transform: rotate(-90deg);
-  pointer-events: none;
-  overflow: visible;
-}
-
-.ct-mobile-toast-card .close-progress circle {
-  fill: none;
-  stroke: color-mix(in oklab, var(--ct-text-subtle) 42%, transparent);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-dasharray: 100;
-  stroke-dashoffset: 0;
-}
-
-.ct-mobile-toast-card .close-progress.is-countdown circle {
-  animation: ct-mobile-ring-shrink var(--toast-auto-hide-ms, 10000ms) linear forwards;
-}
-
-.ct-mobile-toast-card .op-close.has-progress.paused .close-progress circle {
-  animation-play-state: paused;
-}
-
-@keyframes ct-mobile-ring-shrink {
-  from {
-    stroke-dashoffset: 0;
-  }
-  to {
-    stroke-dashoffset: 101;
-  }
 }
 
 .ct-mobile-toast-card.progress-wash {
@@ -685,8 +597,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ct-mobile-toast-card .bar::after,
-  .ct-mobile-toast-card .wash,
-  .ct-mobile-toast-card .close-progress circle {
+  .ct-mobile-toast-card .wash {
     animation: none;
     opacity: 0.55;
   }

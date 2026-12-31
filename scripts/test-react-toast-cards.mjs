@@ -206,6 +206,7 @@ function harness() {
     }, { filename: relative })
     modules.set(relative, exports)
     if (relative.endsWith('ToastCardHeader.tsx')) expandable.add(exports.ToastCardHeader)
+    if (relative.endsWith('ToastCloseButton.tsx')) expandable.add(exports.ToastCloseButton)
     return exports
   }
   const component = name => evaluate(`../src/components/${name}.tsx`).default
@@ -244,11 +245,11 @@ const owner = (extra = {}) => ({ manifest: { name: 'test', events: ['test'], ver
 test('rest card preserves close, snooze, skip and hover-paused progress', () => {
   const h = harness(), calls = []
   const tree = h.render('RestToastCard', { title: 'Rest', body: 'Break', isHovered: true, onClose: () => calls.push('close'), onSnooze: minutes => calls.push(minutes), onSkip: () => calls.push('skip') })
-  buttons(tree).forEach(button => button.props.onClick())
+  buttons(tree).forEach(button => button.props.onClick({ stopPropagation() {} }))
   assert.deepEqual(calls, ['close', 5, 10, 'skip'])
-  assert.match(renderToStaticMarkup(tree), /progress-bar paused/)
+  assert.equal(byClass(tree, 'close-progress').props['data-paused'], true)
   const resumed = h.render('RestToastCard', { title: 'Rest', body: 'Break', isHovered: false })
-  assert.equal(byClass(resumed, 'progress-bar').props.className, 'progress-bar')
+  assert.equal(byClass(resumed, 'close-progress').props['data-paused'], undefined)
 })
 
 test('SDK card preserves sticky mode, bounded progress and action IDs', () => {
@@ -259,7 +260,7 @@ test('SDK card preserves sticky mode, bounded progress and action IDs', () => {
   assert.equal(action, 'last')
   const html = renderToStaticMarkup(tree)
   assert.match(html, /width:100%/)
-  assert.doesNotMatch(html, /class="progress-bar/)
+  assert.equal(byClass(tree, 'close-progress'), undefined)
   assert.equal(buttons(tree).at(-1).props.variant, 'primary')
 })
 
@@ -276,7 +277,7 @@ test('notification card keeps body activation separate from close and full actio
   assert.equal(stopped, 2)
   assert.equal(received, actions[0])
   assert.doesNotMatch(renderToStaticMarkup(tree), /notif-body/)
-  assert.match(renderToStaticMarkup(tree), /progress-bar paused/)
+  assert.equal(byClass(tree, 'close-progress').props['data-paused'], true)
 })
 
 test('mobile card renders transferred icons and hides a duplicate large avatar', () => {
@@ -468,7 +469,7 @@ test('rest timer clamps progress and each SVG uses unique definitions; special d
   assert.match(renderToStaticMarkup(special), /class="cn-flag"/)
   let closed = 0
   const timer = h.render('RestTimerToastCard', { title: 'Timer', body: 'Resting', restStreak: 1, breakMinutes: 5, onClose: () => closed++ })
-  buttons(timer)[0].props.onClick()
+  buttons(timer)[0].props.onClick({ stopPropagation() {} })
   assert.equal(closed, 1)
 })
 

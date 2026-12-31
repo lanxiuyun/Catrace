@@ -94,24 +94,3 @@
   min-height: 0;
   overflow-y: auto;
 }
-
-/* 关闭键取休息卡的绿色悬停，和改造前一致 */
-.ct-rest-timer-toast-card .button--icon-only {
-  width: 1.5rem;
-  height: 1.5rem;
-  min-width: 1.5rem;
-  min-height: 1.5rem;
-  margin: 0;
-  padding: 0;
-  color: var(--ct-text-subtle);
-  border-radius: 0.375rem;
-}
-
-.ct-rest-timer-toast-card .button--icon-only:hover {
-  background-color: var(--ct-success-soft);
-  color: var(--ct-success);
-}
-
-.ct-rest-timer-toast-card .button--icon-only:active {
-  transform: scale(0.95);
-}

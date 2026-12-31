@@ -34,6 +34,7 @@ export interface ToastItem {
   visible: boolean
   isHovered: boolean
   remainingMs: number
+  countdownKey?: number
   closeTimer: ReturnType<typeof setTimeout> | null
   lastStartAt: number
   totalMs: number
