@@ -199,7 +199,10 @@
 }
 
 .ct-mobile-toast-card .op-close {
-  color: color-mix(in oklab, var(--ct-error) 55%, transparent);
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 50%;
+  color: var(--ct-text-subtle);
 }
 
 .ct-mobile-toast-card .op-close:hover {
@@ -252,12 +255,12 @@
   width: 1.375rem;
   height: 1.375rem;
   border-radius: 50%;
-  color: var(--ct-text-muted);
+  color: var(--ct-text-subtle);
 }
 
 .ct-mobile-toast-card .op-close.has-progress:hover {
-  background: var(--ct-surface-2);
-  color: var(--ct-text);
+  background: var(--ct-error-soft);
+  color: var(--ct-error);
 }
 
 .ct-mobile-toast-card .op .close-progress {
