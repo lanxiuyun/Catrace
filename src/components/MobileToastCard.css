@@ -1,4 +1,5 @@
 .ct-mobile-toast-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -455,8 +456,34 @@
   color: var(--ct-success-strong);
 }
 
-.ct-mobile-toast-card .copy-btn.is-ok {
-  color: var(--ct-success-strong);
+/* Real HeroUI Toast region rendered inside the card. Normally fixed to the
+   viewport; pin it to this overlay so it floats without affecting layout. */
+.ct-mobile-toast-card .ct-card-notice {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  right: 0.5rem;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.ct-mobile-toast-card .ct-card-notice .toast-region {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+  min-width: 0;
+  transform: none;
+  translate: none;
+  z-index: 1;
+}
+
+.ct-mobile-toast-card .ct-card-notice .toast {
+  top: 0;
+  transform: none;
+  translate: none;
+  transition: opacity 150ms linear;
 }
 
 .ct-mobile-toast-card .copy-btn svg {

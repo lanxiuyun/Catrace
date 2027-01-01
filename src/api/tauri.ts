@@ -569,6 +569,10 @@ export async function sendMobileBridgeOtpTest(): Promise<void> {
   return invoke('send_mobile_bridge_otp_test')
 }
 
+export async function writeClipboardText(text: string): Promise<void> {
+  return invoke('write_clipboard_text', { text })
+}
+
 export async function replyMobileBridge(eventId: string, text: string): Promise<void> {
   return invoke('reply_mobile_bridge', { eventId, text })
 }

@@ -1379,6 +1379,7 @@ pub fn run() {
             mobile_bridge::rotate_mobile_bridge_token,
             mobile_bridge::send_mobile_bridge_test,
             mobile_bridge::send_mobile_bridge_otp_test,
+            mobile_bridge::write_clipboard_text,
             mobile_bridge::reply_mobile_bridge,
             notification_listener::get_notification_forward_status,
             notification_listener::set_notification_forward_enabled,

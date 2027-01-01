@@ -3393,6 +3393,14 @@ pub fn send_mobile_bridge_otp_test(state: State<'_, Arc<BridgeInner>>) -> Result
 }
 
 #[tauri::command]
+pub fn write_clipboard_text(app: tauri::AppHandle, text: String) -> Result<(), String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    app.clipboard()
+        .write_text(text)
+        .map_err(|e| format!("write clipboard: {e}"))
+}
+
+#[tauri::command]
 pub fn reply_mobile_bridge(
     state: State<'_, Arc<BridgeInner>>,
     event_id: String,

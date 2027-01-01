@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Toast, ToastQueue } from '@heroui/react'
+import { UNSAFE_PortalProvider } from 'react-aria'
 import {
   blockMobileApp,
   blockMobileTitle,
   getMobileThreadMessages,
   replyMobileBridge,
+  writeClipboardText,
 } from '../api/tauri'
 import { useT } from '../app/i18n'
 import type { BusEvent } from '../types/event'
@@ -200,12 +203,6 @@ function IconCopy() {
   )
 }
 
-function IconCheck() {
-  return svgIcon(
-    <path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />,
-  )
-}
-
 function IconBan() {
   return svgIcon(
     <>
@@ -273,8 +270,9 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
   const [olderHasMore, setOlderHasMore] = useState<boolean | null>(null)
   const [olderLoading, setOlderLoading] = useState(false)
   const [threadExpanded, setThreadExpanded] = useState(false)
-  const [copiedOtp, setCopiedOtp] = useState(false)
   const [copiedBubbleId, setCopiedBubbleId] = useState('')
+  const [noticeQueue] = useState(() => new ToastQueue({ maxVisibleToasts: 1 }))
+  const [noticeHost, setNoticeHost] = useState<HTMLDivElement | null>(null)
   const [armed, setArmed] = useState<BlockKind | null>(null)
   const [blocking, setBlocking] = useState<BlockKind | null>(null)
   const [actionError, setActionError] = useState('')
@@ -283,8 +281,8 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
   const mounted = useRef(false)
   const sendingRef = useRef(false)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const bubbleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const noticeKey = useRef<string | null>(null)
   const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const onCloseRef = useRef(onClose)
   const threadRef = useRef<HTMLDivElement | null>(null)
@@ -294,16 +292,25 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
   const messages = isChat ? mergeMessages(latestMessages, older) : []
   const hasMore = olderHasMore ?? (payload.has_more === true)
 
+  const showNotice = () => {
+    if (noticeKey.current) noticeQueue.close(noticeKey.current)
+    noticeKey.current = noticeQueue.add(
+      { title: t('mobile.card.copiedToClipboard'), variant: 'success' },
+      { timeout: 2600 },
+    )
+  }
+
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
       if (closeTimer.current) clearTimeout(closeTimer.current)
-      if (copiedTimer.current) clearTimeout(copiedTimer.current)
       if (bubbleTimer.current) clearTimeout(bubbleTimer.current)
       if (armTimer.current) clearTimeout(armTimer.current)
     }
   }, [])
+
+  useEffect(() => () => { noticeQueue.destroy() }, [noticeQueue])
 
   useEffect(() => {
     setIconFailed(false)
@@ -315,7 +322,6 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
     setOlderHasMore(null)
     setOlderLoading(false)
     setThreadExpanded(false)
-    setCopiedOtp(false)
     setCopiedBubbleId('')
     setArmed(null)
     setActionError('')
@@ -330,6 +336,15 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
     }
     element.scrollTop = element.scrollHeight
   }, [messages.length, threadKey])
+
+  const autoNoticeKey = useRef('')
+  useEffect(() => {
+    if (!autoCopiedOtp) return
+    const key = `${event.id}:${otp}`
+    if (autoNoticeKey.current === key) return
+    autoNoticeKey.current = key
+    showNotice()
+  }, [autoCopiedOtp, event.id, otp])
 
   const submit = async () => {
     if (!replyable || sendingRef.current || sent) return
@@ -356,6 +371,12 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
 
   const writeClipboard = async (text: string): Promise<boolean> => {
     try {
+      await writeClipboardText(text)
+      return true
+    } catch {
+      /* Fall back to the webview clipboard API. */
+    }
+    try {
       if (typeof navigator === 'undefined' || !navigator.clipboard) return false
       await navigator.clipboard.writeText(text)
       return true
@@ -368,11 +389,7 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
     if (!otp) return
     const ok = await writeClipboard(otp)
     if (!ok || !mounted.current) return
-    setCopiedOtp(true)
-    if (copiedTimer.current) clearTimeout(copiedTimer.current)
-    copiedTimer.current = setTimeout(() => {
-      if (mounted.current) setCopiedOtp(false)
-    }, 1600)
+    showNotice()
   }
 
   const copyBubble = async (text: string, id: string) => {
@@ -508,7 +525,6 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
     )
     : avatar.text
   const headerAppName = failed ? t('mobile.card.companionName') : (rawAppName || packageName || appName)
-  const showOtpCopied = autoCopiedOtp || copiedOtp
 
   const blockButton = (kind: BlockKind, label: string, confirmLabel: string) => (
     <button
@@ -562,6 +578,13 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
       {!event.sticky && progressStyle === 'edge' && (
         <div key={`${event.id}-${event.revision}`} className={`bar${isHovered ? ' paused' : ''}`} />
       )}
+      <div className="ct-card-notice" ref={setNoticeHost}>
+        {noticeHost && (
+          <UNSAFE_PortalProvider getContainer={() => noticeHost}>
+            <Toast.Provider queue={noticeQueue} placement="top" />
+          </UNSAFE_PortalProvider>
+        )}
+      </div>
       <div className="nt-body">
         {!hideLargeAvatar && (
           <div
@@ -645,15 +668,15 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
         {isOtp ? (
           <button
             type="button"
-            className={`copy-btn${showOtpCopied ? ' is-ok' : ''}`}
-            title={showOtpCopied ? t('mobile.card.copiedToClipboard') : t('mobile.card.copyCode')}
+            className="copy-btn"
+            title={t('mobile.card.copyCode')}
             onClick={(click) => {
               click.stopPropagation()
               void copyOtp()
             }}
           >
-            {showOtpCopied ? IconCheck() : IconCopy()}
-            {showOtpCopied ? t('mobile.card.copiedToClipboard') : t('mobile.card.copyCode')}
+            {IconCopy()}
+            {t('mobile.card.copyCode')}
           </button>
         ) : (
           <div />
