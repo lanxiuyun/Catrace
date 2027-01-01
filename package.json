@@ -28,6 +28,7 @@
     "@tauri-apps/plugin-store": "^2.4.3",
     "@tauri-apps/plugin-updater": "^2.10.1",
     "lucide-react": "0.468.0",
+    "qrcode-generator": "^2.0.4",
     "react": "19.0.0",
     "react-aria": "^3.53.1",
     "react-aria-components": "^1.22.1",

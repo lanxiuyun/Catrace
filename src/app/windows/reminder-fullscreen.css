@@ -248,7 +248,6 @@
 
 /* 编辑面板里的“重置”按钮同样是半透明小玻璃条 */
 .reminder-fullscreen-element-controls > .button {
-  height: 2rem;
   border-radius: 0.5rem;
   background: rgba(255, 255, 255, 0.15);
   color: var(--ct-on-accent);

@@ -22,7 +22,7 @@ controller 与局部 zustand store 管数据变更，React 订阅快照渲染。
 - resolved 的 superseded 不卸卡，等待后续 active；普通结束移除；sticky 插件 action 在非 `end`／`dismiss` 时留卡供 roundtrip。
 - 自动隐藏遵循 sticky 与 payload 时长，hover 暂停剩余时间；进度条和关闭定时器必须同源。宿主没有卡片数量上限。
 - 内容组件只处理标题、正文、动作与自身布局。容器的 `CardContent` 分支互斥，避免专用卡和通用卡重复输出内容，见[组件边界](dedicated-card-renders-own-body-generic-template-must-exclude-it.md)。
-- 内置 kind 为 rest、update、rest-timer、sdk、special、notification；其它功能通过已启用外部插件 Card 展示。插件组件故障降级通用卡，不拖垮 Toast 栈。
+- 内置 kind 为 rest、update、rest-timer、sdk、special、notification、mobile；其它功能通过已启用外部插件 Card 展示。插件组件故障降级通用卡，不拖垮 Toast 栈。
 - rest-timer 使用 Bus upsert，保留同一事件与卡片身份，见[休息计时](rest-timer-收敛到-event-bus-的-upsert-路径.md)。
 
 ## 尺寸与滚动

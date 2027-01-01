@@ -71,12 +71,18 @@ const settingsUI = hostModule('src/components/SettingsCard.tsx', {
   'react/jsx-runtime': ReactJSXRuntime,
   '@heroui/react': HeroUI,
 })
+const toastUI = hostModule('src/components/ToastCloseButton.tsx', {
+  'react/jsx-runtime': ReactJSXRuntime,
+  '../app/i18n': { useT: () => (key) => key === 'common.close' ? 'Close' : key },
+  './ToastCloseButton.css': {},
+})
 const runtime = hostModule('src/plugins/pluginRuntime.ts', {
   react: React,
   '@radix-ui/themes': RadixThemes,
   '@heroui/react': HeroUI,
   './pluginApi': apiModule,
   '../components/SettingsCard': settingsUI,
+  '../components/ToastCloseButton': toastUI,
 })
 
 function memoryFacade(id) {
@@ -111,7 +117,7 @@ function memoryFacade(id) {
 }
 
 async function withRuntime(run) {
-  const keys = ['__CATRACE_REACT__', '__CATRACE_RADIX__', '__CATRACE_HEROUI__', '__CATRACE_SETTINGS_UI__', '__CATRACE_CREATE_PLUGIN_API__', 'fetch']
+  const keys = ['__CATRACE_REACT__', '__CATRACE_RADIX__', '__CATRACE_HEROUI__', '__CATRACE_SETTINGS_UI__', '__CATRACE_TOAST_UI__', '__CATRACE_CREATE_PLUGIN_API__', 'fetch']
   const descriptors = new Map(keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
   const memory = new Map()
   const get = (id) => {
@@ -123,6 +129,7 @@ async function withRuntime(run) {
     __CATRACE_RADIX__: { configurable: true, writable: true, value: RadixThemes },
     __CATRACE_HEROUI__: { configurable: true, writable: true, value: HeroUI },
     __CATRACE_SETTINGS_UI__: { configurable: true, writable: true, value: settingsUI },
+    __CATRACE_TOAST_UI__: { configurable: true, writable: true, value: toastUI },
     __CATRACE_CREATE_PLUGIN_API__: { configurable: true, writable: true, value: (id) => get(id).facade },
     fetch: { configurable: true, writable: true, value: () => { throw new Error('Network is forbidden in React package contract tests') } },
   })
@@ -262,6 +269,7 @@ test('real host runtime installs React, Radix and HeroUI namespaces without invo
     globalThis.__CATRACE_RADIX__ = undefined
     globalThis.__CATRACE_HEROUI__ = undefined
     globalThis.__CATRACE_SETTINGS_UI__ = undefined
+    globalThis.__CATRACE_TOAST_UI__ = undefined
     globalThis.__CATRACE_CREATE_PLUGIN_API__ = undefined
     runtime.ensurePluginRuntime()
     assert.equal(globalThis.__CATRACE_REACT__, React)
@@ -269,10 +277,44 @@ test('real host runtime installs React, Radix and HeroUI namespaces without invo
     assert.equal(globalThis.__CATRACE_HEROUI__, HeroUI)
     assert.equal(globalThis.__CATRACE_SETTINGS_UI__, settingsUI)
     assert.equal(globalThis.__CATRACE_SETTINGS_UI__.SettingsCard, settingsUI.SettingsCard)
+    assert.equal(globalThis.__CATRACE_TOAST_UI__, toastUI)
+    assert.equal(globalThis.__CATRACE_TOAST_UI__.ToastCloseButton, toastUI.ToastCloseButton)
     runtime.ensurePluginRuntime()
     assert.equal(globalThis.__CATRACE_SETTINGS_UI__, settingsUI, 'runtime installation must be idempotent')
+    assert.equal(globalThis.__CATRACE_TOAST_UI__, toastUI, 'runtime installation must be idempotent')
     assert.equal(globalThis.__CATRACE_CREATE_PLUGIN_API__, apiModule.createPluginApi)
     assert.equal(typeof apiModule.createPluginApi('memory-only').config.get, 'function')
+  })
+})
+
+test('external plugin cards can render the host countdown close button', async () => {
+  await withRuntime(async () => {
+    const { default: Card } = await importPlugin('close-ring-probe', `
+      const { createElement: h } = globalThis.__CATRACE_REACT__;
+      const { ToastCloseButton } = globalThis.__CATRACE_TOAST_UI__;
+      export default function Card({ event, isHovered, onClose }) {
+        return h('div', null, h(ToastCloseButton, {
+          onClose,
+          countdown: !event.sticky,
+          isHovered,
+          countdownKey: event.id + '-' + event.revision,
+        }));
+      }`)
+    const calls = []
+    const timer = renderCaptured(Card, {
+      event: { id: 'e1', revision: 1, sticky: false }, isHovered: false,
+      onClose: () => calls.push('close'),
+    })
+    assert.match(timer.html, /class="ct-toast-close"/)
+    assert.match(timer.html, /class="close-progress"/)
+    assert.match(timer.html, /aria-label="Close"/)
+    await closeNode(timer.nodes).props.onClick(clickEvent())
+    assert.deepEqual(calls, ['close'])
+    const sticky = renderCaptured(Card, {
+      event: { id: 'e2', revision: 1, sticky: true }, isHovered: false, onClose() {},
+    })
+    assert.match(sticky.html, /class="ct-toast-close"/)
+    assert.doesNotMatch(sticky.html, /close-progress/, 'sticky cards must not render a countdown ring')
   })
 })
 

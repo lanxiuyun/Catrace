@@ -189,6 +189,60 @@ test('rest timer rising revisions route to upsert and forwarded notification ret
   assert.equal(h.calls.additions[0].notificationActions, actions)
 })
 
+test('mobile events use the built-in card path and keep sticky replies without timers', async () => {
+  const h = harness(), events = bus(h)
+  events.handleBusEvent(event({ id: 'm1', kind: 'mobile', sticky: true, payload: { replyable: true, auto_hide_ms: 0 } }))
+  assert.equal(h.calls.additions[0].kind, 'mobile')
+  assert.equal(h.calls.additions[0].sticky, true)
+  assert.equal(h.calls.additions[0].busEvent.id, 'm1')
+  events.handleBusEvent(event({ id: 'm2', kind: 'mobile', sticky: false, payload: { replyable: false, auto_hide_ms: 8000 } }))
+  assert.equal(h.calls.additions[1].autoHideMs, 8000)
+  assert.equal(h.calls.additions[1].sticky, false)
+  assert.equal(h.calls.additions[1].busEvent.id, 'm2')
+  events.dispose()
+
+  const controller = h.load('controller').createToastController(
+    { current: { scrollWidth: 392, style: {} } },
+    { current: { scrollHeight: 117, scrollTop: 0, clientHeight: 117 } },
+    (key) => key,
+  )
+  await controller.mount()
+  controller.addNotification({ kind: 'mobile', eventId: 'm3', title: '张三', sticky: true, busEvent: event({ id: 'm3', kind: 'mobile' }) })
+  h.nextFrame()
+  const card = controller.store.getState().notifications[0]
+  assert.equal(card.sticky, true)
+  assert.equal(card.closeTimer, null, 'sticky mobile card must not auto-close')
+  assert.equal(card.busEvent.id, 'm3')
+  controller.dispose()
+})
+
+test('mobile chat upsert resets the auto-hide window and keeps hover paused', () => {
+  const h = harness(), events = bus(h)
+  const current = item({
+    kind: 'mobile', eventId: 'm1', dedupeKey: 'mobile:thread:d:p:t',
+    remainingMs: 1000, totalMs: 10000, isHovered: false,
+  })
+  h.items.current = [current]
+  events.handleBusEvent(event({
+    id: 'm1', kind: 'mobile', dedupe_key: 'mobile:thread:d:p:t', revision: 2,
+    sticky: false, payload: { auto_hide_ms: 10000, notice_kind: 'chat' },
+  }))
+  assert.equal(current.remainingMs, 10000)
+  assert.equal(current.totalMs, 10000)
+  assert.equal(current.closeTimer, 999)
+  assert.equal(current.busEvent.revision, 2)
+
+  current.isHovered = true
+  current.closeTimer = null
+  current.remainingMs = 1200
+  events.handleBusEvent(event({
+    id: 'm1', kind: 'mobile', dedupe_key: 'mobile:thread:d:p:t', revision: 3,
+    sticky: false, payload: { auto_hide_ms: 10000, notice_kind: 'chat' },
+  }))
+  assert.equal(current.remainingMs, 10000)
+  assert.equal(current.closeTimer, null)
+})
+
 test('rest timer polls baseline, ignores fullscreen, and delays activity removal by four seconds', async () => {
   const h = harness()
   let snapshot = { active_seconds: 10, media_active: false, fullscreen_active: false }

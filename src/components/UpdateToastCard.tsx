@@ -12,6 +12,7 @@ export interface UpdateToastCardProps {
   showUpdateBody?: boolean
   updateInstalling?: boolean
   downloadProgress?: number
+  testPreview?: boolean
   onClose?: () => void
   onToggleDetails?: () => void
   onToggleBody?: () => void
@@ -33,7 +34,7 @@ const BROWSER_NOTES_URL = 'https://lanxiuyun.github.io/Catrace/latest/'
 const NOTES_MAX_HEIGHT = 440
 const NOTES_LOAD_TIMEOUT_MS = 8000
 
-export default function UpdateToastCard({ version, updateBody, showUpdateBody, updateInstalling, downloadProgress, onClose, onToggleDetails, onToggleBody, onResize, onInstall, onSourceChange }: UpdateToastCardProps) {
+export default function UpdateToastCard({ version, updateBody, showUpdateBody, updateInstalling, downloadProgress, testPreview, onClose, onToggleDetails, onToggleBody, onResize, onInstall, onSourceChange }: UpdateToastCardProps) {
   const t = useT()
   const [source, setSource] = useState<UpdateSourceId>('auto')
   const [notesFrameVisible, setNotesFrameVisible] = useState(LOCAL_PREVIEW)
@@ -134,7 +135,7 @@ export default function UpdateToastCard({ version, updateBody, showUpdateBody, u
       {updateInstalling && <div className="update-progress"><div className="update-progress-track"><div className="update-progress-fill" style={{ width: `${downloadProgress || 0}%` }} /></div><div className="update-progress-text">{downloadProgress || 0}%</div></div>}
       <div className="actions">
         <Button size="sm" variant="tertiary" className="ct-toast-action" onClick={onToggleDetails ?? onToggleBody}>{t(showUpdateBody ? 'settings.update.hideDetails' : 'settings.update.viewDetails')}</Button>
-        <Button size="sm" variant="primary" className="ct-toast-action" isDisabled={!!updateInstalling} onClick={() => onInstall?.(source)}>{t(updateInstalling ? 'settings.update.downloading' : 'settings.update.updateNow')}</Button>
+        <Button size="sm" variant="primary" className="ct-toast-action" isDisabled={!!updateInstalling || !!testPreview} onClick={() => onInstall?.(source)}>{t(updateInstalling ? 'settings.update.downloading' : 'settings.update.updateNow')}</Button>
       </div>
     </div>
   )

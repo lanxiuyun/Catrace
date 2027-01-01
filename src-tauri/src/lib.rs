@@ -5,6 +5,7 @@ mod event;
 mod event_http;
 mod log;
 mod media_audio;
+mod mobile_bridge;
 mod node_runtime;
 mod notification_listener;
 mod special_day;
@@ -1084,6 +1085,22 @@ pub fn run() {
             let plugin_mgr_for_http = app.state::<plugins::PluginManager>().inner().clone();
             event_http::start_server(event_bus_for_http, db.clone(), plugin_mgr_for_http);
 
+            // Mobile companion bridge (0.0.0.0:26527): phone pairing, notifications and replies
+            let mobile_bus = app.state::<crate::bus::EventBus>().inner().clone();
+            let mobile_activity_db = db.clone();
+            let mobile_active_state = state.clone();
+            let mobile_state = mobile_bridge::BridgeInner::new(
+                db.clone(),
+                mobile_bridge::tauri_config_store(app.app_handle().clone()),
+                mobile_bridge::bus_publisher(mobile_bus, app.app_handle().clone()),
+                Arc::new(move || mobile_bridge::record_phone_activity(&mobile_activity_db)),
+                Arc::new(move || {
+                    let guard = mobile_active_state.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.active_seconds > 0 || guard.screen.active() == Some(true)
+                }),
+            );
+            app.manage(mobile_state);
+
             // Windows 系统通知转发：设置开启时恢复监听（UserNotificationListener）
             app.manage(notification_listener::NotificationForwardState::default());
             // 按当前开关把系统的通知横幅状态对齐一次：开启接管就抑制，否则还原
@@ -1350,6 +1367,23 @@ pub fn run() {
             event_http::get_event_sdk_status,
             event_http::set_event_sdk_enabled,
             event_http::rotate_event_sdk_token,
+            mobile_bridge::get_mobile_bridge_status,
+            mobile_bridge::set_mobile_bridge_enabled,
+            mobile_bridge::discover_mobile_phones,
+            mobile_bridge::send_mobile_pair_invite,
+            mobile_bridge::get_mobile_pair_requests,
+            mobile_bridge::respond_mobile_pair_request,
+            mobile_bridge::update_mobile_bridge_config,
+            mobile_bridge::update_mobile_notification_settings,
+            mobile_bridge::block_mobile_app,
+            mobile_bridge::block_mobile_title,
+            mobile_bridge::clear_mobile_chat_history,
+            mobile_bridge::get_mobile_thread_messages,
+            mobile_bridge::remove_mobile_device,
+            mobile_bridge::rotate_mobile_bridge_token,
+            mobile_bridge::send_mobile_bridge_otp_test,
+            mobile_bridge::write_clipboard_text,
+            mobile_bridge::reply_mobile_bridge,
             notification_listener::get_notification_forward_status,
             notification_listener::set_notification_forward_enabled,
             notification_listener::set_notification_takeover_enabled,

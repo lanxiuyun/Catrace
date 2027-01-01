@@ -26,10 +26,18 @@ const Radix = {
 
 // HeroUI v3 stand-ins for the cards. HeroUI's Select is a compound tree, so the stub keeps
 // the root component shape and exposes value/onChange directly for the tests.
+class ToastQueueStub {
+  constructor() { this.seq = 0 }
+  add() { return `notice-${++this.seq}` }
+  close() {}
+  destroy() {}
+}
 const HeroUI = {
-  Button: ({ variant, children, ...rest }) => React.createElement('button', { ...rest, className: `button button--${variant ?? 'primary'}` }, children),
+  Button: ({ variant, children, className, ...rest }) => React.createElement('button', { ...rest, className: ['button', `button--${variant ?? 'primary'}`, className].filter(Boolean).join(' ') }, children),
   Select: ({ value, onChange, isDisabled, className }) => React.createElement('div', { className, 'data-value': value, 'data-disabled': isDisabled, onChange }),
   ListBox: { Item: ({ children }) => React.createElement('div', null, children), ItemIndicator: () => null },
+  Toast: { Provider: ({ children }) => React.createElement(React.Fragment, null, children) },
+  ToastQueue: ToastQueueStub,
 }
 
 const sources = new Map()
@@ -123,6 +131,9 @@ function harness() {
     module: { default: () => React.createElement('div', null, 'Imported React card') },
     importer: null,
     updateSource: 'auto', savedSources: [], opened: [], failSaveSource: false,
+    replyCalls: [], failReply: false,
+    blockedApps: [], blockedTitles: [], clipboard: [],
+    threadPages: {},
   }
   const registry = { getPlugin: id => state.registry.get(id) }
   const usePluginRegistry = select => select(registry)
@@ -139,17 +150,38 @@ function harness() {
     '../api/tauri': {
       getPluginUiSource: async id => { state.reads.push(id); return state.source(id) },
       getUpdateSource: async () => state.updateSource,
+      replyMobileBridge: async (eventId, text) => {
+        if (state.failReply) throw new Error('通知已失效')
+        state.replyCalls.push([eventId, text])
+      },
+      blockMobileApp: async (appName, packageName) => {
+        state.blockedApps.push([appName, packageName])
+        return {}
+      },
+      blockMobileTitle: async (title) => {
+        state.blockedTitles.push(title)
+        return {}
+      },
+      getMobileThreadMessages: async (threadKey, beforeId, limit) => {
+        const page = state.threadPages[`${threadKey}|${beforeId}`] || { messages: [], has_more: false }
+        return typeof page === 'function' ? page(limit) : page
+      },
       setUpdateSource: async source => {
         if (state.failSaveSource) throw new Error('intentional source save failure')
         state.savedSources.push(source)
       },
     },
     '@tauri-apps/plugin-opener': { openUrl: async url => { state.opened.push(url) } },
+    'react-aria': { UNSAFE_PortalProvider: ({ children }) => React.createElement(React.Fragment, null, children) },
     '../plugins/pluginRuntime': { ensurePluginRuntime() {} },
     '../plugins/pluginApi': { wrapPluginSource: (_id, source) => source },
     '@radix-ui/themes': Radix,
     '@heroui/react': HeroUI,
-    'lucide-react': { X: () => React.createElement('span', { 'data-icon': 'x' }) },
+    'lucide-react': {
+      X: () => React.createElement('span', { 'data-icon': 'x' }),
+      MessageSquare: () => React.createElement('span', { 'data-icon': 'message' }),
+      TriangleAlert: () => React.createElement('span', { 'data-icon': 'alert' }),
+    },
   }
   function evaluate(relative) {
     if (modules.has(relative)) return modules.get(relative)
@@ -176,10 +208,14 @@ function harness() {
         addEventListener(name, callback) { listeners.set(name, callback) },
         removeEventListener(name, callback) { if (listeners.get(name) === callback) listeners.delete(name) },
       },
+      navigator: {
+        clipboard: { writeText: async text => { state.clipboard.push(text) } },
+      },
       async __testImport(url) { state.imports.push(url); return state.importer ? state.importer(url) : state.module },
     }, { filename: relative })
     modules.set(relative, exports)
     if (relative.endsWith('ToastCardHeader.tsx')) expandable.add(exports.ToastCardHeader)
+    if (relative.endsWith('ToastCloseButton.tsx')) expandable.add(exports.ToastCloseButton)
     return exports
   }
   const component = name => evaluate(`../src/components/${name}.tsx`).default
@@ -218,11 +254,11 @@ const owner = (extra = {}) => ({ manifest: { name: 'test', events: ['test'], ver
 test('rest card preserves close, snooze, skip and hover-paused progress', () => {
   const h = harness(), calls = []
   const tree = h.render('RestToastCard', { title: 'Rest', body: 'Break', isHovered: true, onClose: () => calls.push('close'), onSnooze: minutes => calls.push(minutes), onSkip: () => calls.push('skip') })
-  buttons(tree).forEach(button => button.props.onClick())
+  buttons(tree).forEach(button => button.props.onClick({ stopPropagation() {} }))
   assert.deepEqual(calls, ['close', 5, 10, 'skip'])
-  assert.match(renderToStaticMarkup(tree), /progress-bar paused/)
+  assert.equal(byClass(tree, 'close-progress').props['data-paused'], true)
   const resumed = h.render('RestToastCard', { title: 'Rest', body: 'Break', isHovered: false })
-  assert.equal(byClass(resumed, 'progress-bar').props.className, 'progress-bar')
+  assert.equal(byClass(resumed, 'close-progress').props['data-paused'], undefined)
 })
 
 test('SDK card preserves sticky mode, bounded progress and action IDs', () => {
@@ -233,7 +269,7 @@ test('SDK card preserves sticky mode, bounded progress and action IDs', () => {
   assert.equal(action, 'last')
   const html = renderToStaticMarkup(tree)
   assert.match(html, /width:100%/)
-  assert.doesNotMatch(html, /class="progress-bar/)
+  assert.equal(byClass(tree, 'close-progress'), undefined)
   assert.equal(buttons(tree).at(-1).props.variant, 'primary')
 })
 
@@ -250,7 +286,186 @@ test('notification card keeps body activation separate from close and full actio
   assert.equal(stopped, 2)
   assert.equal(received, actions[0])
   assert.doesNotMatch(renderToStaticMarkup(tree), /notif-body/)
-  assert.match(renderToStaticMarkup(tree), /progress-bar paused/)
+  assert.equal(byClass(tree, 'close-progress').props['data-paused'], true)
+})
+
+test('mobile card renders transferred icons and hides a duplicate large avatar', () => {
+  const h = harness()
+  const icon = 'data:image/png;base64,AAAA'
+  const appIcon = 'data:image/png;base64,BBBB'
+  const basePayload = {
+    app_name: 'QQ', package_name: 'com.tencent.mobileqq', title: '张三', body: '你好',
+    notice_kind: 'normal',
+  }
+  const distinct = {
+    id: 'icon-1', kind: 'mobile', sticky: false, title: '张三', body: '你好',
+    payload: { ...basePayload, icon_data_url: icon, app_icon_data_url: appIcon },
+  }
+  const html = renderToStaticMarkup(h.render('MobileToastCard', { event: distinct }, 'MobileToastCard-icon'))
+  assert.equal((html.match(/avatar-img/g) || []).length, 2)
+  assert.match(html, /data:image\/png;base64,AAAA/)
+  assert.match(html, /data:image\/png;base64,BBBB/)
+  h.unmount('MobileToastCard-icon')
+
+  const identical = {
+    id: 'icon-2', kind: 'mobile', sticky: false, title: '张三', body: '你好',
+    payload: { ...basePayload, icon_data_url: icon, app_icon_data_url: icon },
+  }
+  const single = renderToStaticMarkup(h.render('MobileToastCard', { event: identical }, 'MobileToastCard-icon-same'))
+  assert.equal((single.match(/avatar-img/g) || []).length, 1)
+  assert.match(single, /class="avatar[^"]*mini has-icon"/)
+  h.unmount('MobileToastCard-icon-same')
+})
+
+test('mobile card replies through the backend, shows sent state, closes and keeps drafts on failure', async () => {
+  const h = harness()
+  const event = {
+    id: 'mobile-1', kind: 'mobile', event_type: 'mobile.notification', sticky: true, title: '张三', body: '今晚回家吃饭吗',
+    payload: { device_name: 'Pixel 6', app_name: '微信', title: '张三', body: '今晚回家吃饭吗', replyable: true },
+  }
+  let closed = 0
+  const props = { event, isHovered: false, onClose: () => closed++ }
+  let tree = h.render('MobileToastCard', props)
+  assert.match(renderToStaticMarkup(tree), /微/)
+  assert.doesNotMatch(renderToStaticMarkup(tree), /Pixel 6/)
+  assert.match(renderToStaticMarkup(tree), /微信/)
+  assert.match(renderToStaticMarkup(tree), /张三/)
+  assert.match(renderToStaticMarkup(tree), /今晚回家吃饭吗/)
+  const input = descendants(tree).find(item => item.type === 'input')
+  input.props.onChange({ target: { value: ' 好的 ' } })
+  tree = h.render('MobileToastCard', props)
+  descendants(tree).find(item => item.type === 'form').props.onSubmit({ preventDefault() {}, stopPropagation() {} })
+  await flush()
+  assert.deepEqual(h.state.replyCalls, [['mobile-1', '好的']])
+  tree = h.render('MobileToastCard', props)
+  assert.match(renderToStaticMarkup(tree), /mobile.card.sent/)
+  h.time.advance(500)
+  assert.equal(closed, 1)
+  h.unmount('MobileToastCard')
+  assert.equal(h.time.pending, 0)
+
+  h.state.failReply = true
+  const failedKey = 'MobileToastCard-fail'
+  tree = h.render('MobileToastCard', props, failedKey)
+  const retryInput = descendants(tree).find(item => item.type === 'input')
+  retryInput.props.onChange({ target: { value: '重试' } })
+  tree = h.render('MobileToastCard', props, failedKey)
+  descendants(tree).find(item => item.type === 'form').props.onSubmit({ preventDefault() {}, stopPropagation() {} })
+  await flush()
+  tree = h.render('MobileToastCard', props, failedKey)
+  assert.match(renderToStaticMarkup(tree), /mobile\.card\.replyFailed/)
+  assert.equal(descendants(tree).find(item => item.type === 'input').props.value, '重试')
+  h.unmount(failedKey)
+})
+
+test('mobile failure card renders warning without reply controls', () => {
+  const h = harness()
+  const tree = h.render('MobileToastCard', {
+    event: {
+      id: 'fail-1', kind: 'mobile', sticky: false, title: '回复发送失败', body: 'Pixel 6：短信发送超时',
+      payload: { mode: 'reply_failed', device_name: 'Pixel 6', title: '回复发送失败', body: 'Pixel 6：短信发送超时' },
+    },
+  })
+  assert.match(renderToStaticMarkup(tree), /回复发送失败/)
+  assert.equal(descendants(tree).some(item => item.type === 'input'), false)
+  assert.equal(descendants(tree).some(item => item.type === 'form'), false)
+})
+
+test('mobile OTP card shows the code with copy action and no reply form', async () => {
+  const h = harness()
+  const tree = h.render('MobileToastCard', {
+    event: {
+      id: 'otp-1', kind: 'mobile', sticky: false, title: '95588', body: '您的验证码是 654321',
+      payload: {
+        device_name: 'Pixel 6', app_name: '信息', package_name: 'com.android.mms', title: '95588', body: '您的验证码是 654321',
+        notice_kind: 'otp', otp: '654321', replyable: false, auto_hide_ms: 10000,
+      },
+    },
+  })
+  const html = renderToStaticMarkup(tree)
+  assert.match(html, /otp-chip/)
+  assert.match(html, /654321/)
+  assert.match(html, /close-progress/)
+  assert.equal(descendants(tree).some(item => item.type === 'input'), false)
+  const copyButton = buttons(tree).find(item => item.props.className === 'copy-btn')
+  copyButton.props.onClick({ stopPropagation() {} })
+  await flush()
+  assert.deepEqual(h.state.clipboard, ['654321'])
+  const afterCopy = renderToStaticMarkup(h.render('MobileToastCard', {
+    event: {
+      id: 'otp-1', kind: 'mobile', sticky: false, title: '95588', body: '您的验证码是 654321',
+      payload: { app_name: '信息', title: '95588', notice_kind: 'otp', otp: '654321', replyable: false },
+    },
+  }))
+  assert.match(afterCopy, /copy-btn/)
+  assert.doesNotMatch(afterCopy, /mobile\.card\.copied/)
+  h.unmount('MobileToastCard')
+})
+
+test('mobile chat card merges bubbles, loads older history and keeps reply', async () => {
+  const h = harness()
+  const event = {
+    id: 'chat-1', kind: 'mobile', sticky: true, title: '张三', body: '晚上吃啥',
+    payload: {
+      device_name: 'Pixel 6', app_name: '微信', package_name: 'com.tencent.mm', title: '张三', body: '晚上吃啥',
+      notice_kind: 'chat', replyable: true, thread_key: 'mobile:thread:dev-1:com.tencent.mm:张三',
+      thread_count: 2, has_more: true, messages: [{ id: 'm2', text: '晚上吃啥', at: 2000 }],
+    },
+  }
+  h.state.threadPages['mobile:thread:dev-1:com.tencent.mm:张三|m2'] = {
+    messages: [{ id: 'm1', text: '在吗', at: 1000 }], has_more: false,
+  }
+  const key = 'MobileToastCard-chat'
+  let tree = h.render('MobileToastCard', { event }, key)
+  let html = renderToStaticMarkup(tree)
+  assert.match(html, /class="thread/)
+  assert.match(html, /晚上吃啥/)
+  assert.ok(descendants(tree).some(item => item.type === 'form'))
+  const more = buttons(tree).find(item => item.props.className === 'thread-up')
+  more.props.onClick({ stopPropagation() {} })
+  await flush()
+  tree = h.render('MobileToastCard', { event }, key)
+  html = renderToStaticMarkup(tree)
+  assert.match(html, /在吗/)
+  assert.match(html, /晚上吃啥/)
+  assert.equal(buttons(tree).some(item => item.props.className === 'thread-up'), false)
+  h.unmount(key)
+})
+
+test('mobile card block actions persist the app or title and close the card', async () => {
+  const h = harness()
+  const event = {
+    id: 'block-1', kind: 'mobile', sticky: false, title: '张三', body: '你好',
+    payload: {
+      device_name: 'Pixel 6', app_name: '微信', package_name: 'com.tencent.mm', title: '张三', body: '你好',
+      notice_kind: 'normal', replyable: false,
+    },
+  }
+  let closed = 0
+  const key = 'MobileToastCard-block'
+  let tree = h.render('MobileToastCard', { event, onClose: () => closed++ }, key)
+  const actions = () => buttons(tree).filter(item => (item.props.className || '').startsWith('block-btn'))
+  assert.equal(actions().length, 2)
+  actions()[0].props.onClick({ stopPropagation() {} })
+  tree = h.render('MobileToastCard', { event, onClose: () => closed++ }, key)
+  assert.match(renderToStaticMarkup(tree), /is-armed/)
+  assert.equal(closed, 0)
+  actions()[0].props.onClick({ stopPropagation() {} })
+  await flush()
+  assert.deepEqual(h.state.blockedApps, [['微信', 'com.tencent.mm']])
+  assert.equal(closed, 1)
+  h.unmount(key)
+
+  closed = 0
+  const key2 = 'MobileToastCard-block-title'
+  tree = h.render('MobileToastCard', { event, onClose: () => closed++ }, key2)
+  actions()[1].props.onClick({ stopPropagation() {} })
+  tree = h.render('MobileToastCard', { event, onClose: () => closed++ }, key2)
+  actions()[1].props.onClick({ stopPropagation() {} })
+  await flush()
+  assert.deepEqual(h.state.blockedTitles, ['张三'])
+  assert.equal(closed, 1)
+  h.unmount(key2)
 })
 
 test('rest timer clamps progress and each SVG uses unique definitions; special day retains the flag', () => {
@@ -263,9 +478,11 @@ test('rest timer clamps progress and each SVG uses unique definitions; special d
   assert.notEqual(complete.match(/id="(rest-progress-gradient-[^"]+)"/)[1], empty.match(/id="(rest-progress-gradient-[^"]+)"/)[1])
   const special = h.render('SpecialDayToastCard', { title: 'Day', body: 'Text', tag: 'Tag', icon: 'CN', category: 'history' })
   assert.match(renderToStaticMarkup(special), /class="cn-flag"/)
+  const lifeSpecial = renderToStaticMarkup(h.render('SpecialDayToastCard', { title: 'Day', body: 'Text', icon: '🎉', category: 'life' }, 'life'))
+  assert.match(lifeSpecial, /background:color-mix\(in oklab, var\(--ct-info\) 10%, var\(--ct-surface\)\)/, 'life card must use an opaque tinted background')
   let closed = 0
   const timer = h.render('RestTimerToastCard', { title: 'Timer', body: 'Resting', restStreak: 1, breakMinutes: 5, onClose: () => closed++ })
-  buttons(timer)[0].props.onClick()
+  buttons(timer)[0].props.onClick({ stopPropagation() {} })
   assert.equal(closed, 1)
 })
 

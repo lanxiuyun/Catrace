@@ -3,6 +3,7 @@ import { Bug, ChartPie, Plug, Settings } from 'lucide-react'
 import { useT } from '../i18n'
 import { canUseViewTransition } from '../lib/viewTransition'
 import { Toaster } from '../ui/toast'
+import MobilePairingPrompt from '../../components/MobilePairingPrompt'
 import { useAppUpdateCheck } from '../useAppUpdateCheck'
 import { useAppUpdateStore } from '../../stores/appUpdate'
 import './shell.css'
@@ -65,6 +66,7 @@ export function MainShell() {
         <Outlet />
       </main>
       <Toaster />
+      <MobilePairingPrompt />
     </div>
   )
 }

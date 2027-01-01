@@ -64,6 +64,7 @@ test('plugin modules receive exactly the host React instance, Radix and HeroUI n
     '@heroui/react': HeroUI,
     './pluginApi': { createPluginApi: api },
     '../components/SettingsCard': { SettingsCard: () => null, SettingsCardRow: () => null },
+    '../components/ToastCloseButton': { ToastCloseButton: () => null },
   }
   const context = { exports: {}, require(name) { assert.ok(name in dependencies); return dependencies[name] } }
   runInNewContext(compiled, context)
@@ -71,6 +72,7 @@ test('plugin modules receive exactly the host React instance, Radix and HeroUI n
   assert.equal(context.__CATRACE_REACT__, React)
   assert.equal(context.__CATRACE_RADIX__, Radix)
   assert.equal(context.__CATRACE_HEROUI__, HeroUI)
+  assert.equal(context.__CATRACE_TOAST_UI__.ToastCloseButton, dependencies['../components/ToastCloseButton'].ToastCloseButton)
   assert.equal(context.__CATRACE_CREATE_PLUGIN_API__, api)
   assert.deepEqual(context.__CATRACE_CREATE_PLUGIN_API__('timer'), { id: 'timer' })
   context.exports.ensurePluginRuntime()

@@ -12,6 +12,7 @@ export const BUILTIN_TOAST_KINDS = [
   'sdk',
   'special',
   'notification',
+  'mobile',
 ] as const
 export type BuiltinToastKind = (typeof BUILTIN_TOAST_KINDS)[number]
 /** Builtin kinds plus external plugin kinds (string). */
@@ -33,6 +34,7 @@ export interface ToastItem {
   visible: boolean
   isHovered: boolean
   remainingMs: number
+  countdownKey?: number
   closeTimer: ReturnType<typeof setTimeout> | null
   lastStartAt: number
   totalMs: number
@@ -49,6 +51,7 @@ export interface ToastItem {
   restStartTs?: number
   restStreak?: number
   isComplete?: boolean
+  testPreview?: boolean
   endTimer?: ReturnType<typeof setTimeout> | null
   // Event Bus correlation
   eventId?: string
@@ -80,6 +83,7 @@ export interface AddNotificationPayload {
   boundary?: number
   title?: string
   body?: string
+  testPreview?: boolean
   version?: string
   updateBody?: string
   event?: string
