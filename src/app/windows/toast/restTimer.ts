@@ -8,6 +8,7 @@ export interface RestTimerUpdatePayload {
   rest_streak: number
   remaining_minutes: number
   is_complete: boolean
+  testPreview?: boolean
   title?: string
   body?: string
   eventId?: string
@@ -38,7 +39,7 @@ export function createRestTimerCard({ items, nextId, t, scheduleWindowResize, re
   }
 
   function scheduleRemoveRestTimer() {
-    const existing = items.current.find((item) => item.kind === 'rest-timer' && !item.leaving)
+    const existing = items.current.find((item) => item.kind === 'rest-timer' && !item.testPreview && !item.leaving)
     if (!existing) return
     if (existing.endTimer) clearTimeout(existing.endTimer)
     existing.endTimer = setTimeout(() => {
@@ -52,7 +53,7 @@ export function createRestTimerCard({ items, nextId, t, scheduleWindowResize, re
 
   async function pollActivity(token: number) {
     if (polling || disposed || token !== generation) return
-    if (!items.current.some((item) => item.kind === 'rest-timer' && !item.leaving)) {
+    if (!items.current.some((item) => item.kind === 'rest-timer' && !item.testPreview && !item.leaving)) {
       stopRestPoll()
       return
     }
@@ -61,11 +62,14 @@ export function createRestTimerCard({ items, nextId, t, scheduleWindowResize, re
       const snapshot = await getActivitySnapshot()
       if (disposed || token !== generation) return
       // Fullscreen reminder time is rest even when keyboard/media activity is present.
-      if (snapshot.fullscreen_active) { baseline = snapshot.count; return }
-      // Backend resets count at the minute boundary; only an increase means activity.
-      const keyMouseActive = snapshot.count > baseline
-      baseline = snapshot.count
-      if (snapshot.screen_active ?? (keyMouseActive || snapshot.media_active)) {
+      if (snapshot.fullscreen_active) { baseline = snapshot.active_seconds; return }
+      // Backend resets active_seconds at the minute boundary; only an increase means activity.
+      const newActivity = snapshot.active_seconds > baseline
+      baseline = snapshot.active_seconds
+      if (
+        snapshot.external_active
+        || (snapshot.screen_active ?? (newActivity || snapshot.media_active))
+      ) {
         stopRestPoll()
         scheduleRemoveRestTimer()
       }
@@ -79,7 +83,7 @@ export function createRestTimerCard({ items, nextId, t, scheduleWindowResize, re
     try {
       const snapshot = await getActivitySnapshot()
       if (disposed || token !== generation) return
-      baseline = snapshot.count
+      baseline = snapshot.active_seconds
     } catch {
       if (disposed || token !== generation) return
       baseline = 0
@@ -89,7 +93,8 @@ export function createRestTimerCard({ items, nextId, t, scheduleWindowResize, re
 
   function updateRestTimer(payload: RestTimerUpdatePayload) {
     if (disposed) return
-    const existing = items.current.find((item) => item.kind === 'rest-timer' && !item.leaving)
+    const testPreview = payload.testPreview === true
+    const existing = items.current.find((item) => item.kind === 'rest-timer' && !!item.testPreview === testPreview && !item.leaving)
     if (existing?.endTimer) { clearTimeout(existing.endTimer); existing.endTimer = null }
     const title = payload.title || t(payload.is_complete ? 'reminder.restTimerDone' : 'reminder.restTimerTitle')
     const body = payload.body || (payload.is_complete
@@ -112,6 +117,7 @@ export function createRestTimerCard({ items, nextId, t, scheduleWindowResize, re
         lastStartAt: 0, totalMs: 0, breakMinutes: payload.break_minutes,
         restStartTs: payload.rest_start_ts, restStreak: payload.rest_streak,
         isComplete: payload.is_complete, eventId: payload.eventId,
+        testPreview,
         dedupeKey: payload.dedupeKey ?? 'reminder.rest.timer',
       }
       items.current = [...items.current, item]
@@ -119,7 +125,7 @@ export function createRestTimerCard({ items, nextId, t, scheduleWindowResize, re
         if (items.current.includes(item) && !item.leaving) { item.visible = true; items.changed() }
       })
     }
-    void startRestPoll()
+    if (!testPreview) void startRestPoll()
     scheduleWindowResize()
   }
 

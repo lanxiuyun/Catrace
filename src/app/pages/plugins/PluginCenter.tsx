@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Tooltip, AlertDialog, Button, Card, SearchField, Switch, Tabs } from '@heroui/react'
+import { Alert, Tooltip, AlertDialog, Button, Card, Chip, Code, EmptyState, SearchField, Separator, Switch, Tabs } from '@heroui/react'
 import {
-  Armchair, ArrowDownToLine, ArrowUpCircle, Check, ChevronLeft, ChevronRight, CircleAlert,
+  ArrowDownToLine, ArrowUpCircle, Check, ChevronLeft, ChevronRight, CircleAlert,
   FolderOpen, LoaderCircle, Plug, RefreshCw, Search, Trash2,
 } from 'lucide-react'
 import { openPluginsDir, type PluginCatalogEntry, type RepositoryPluginInfo } from '../../../api/tauri'
@@ -27,12 +27,20 @@ type PluginItem = {
   available?: RepositoryPluginInfo
 }
 
+export type BuiltinPluginView = {
+  id: string
+  name: string
+  description: string
+  icon: ReactNode
+  enabled: boolean
+  busy: boolean
+  ready: boolean
+  onToggle: (value: boolean) => void
+  content: ReactNode
+}
+
 type Props = {
-  restEnabled: boolean
-  restBusy: boolean
-  restReady: boolean
-  onToggleRest: (value: boolean) => void
-  children: ReactNode
+  builtins: BuiltinPluginView[]
 }
 
 /**
@@ -88,8 +96,9 @@ const runPageTransition = (direction: PageTransition, apply: () => void, afterCo
   }
 }
 
-export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, children }: Props) {
+export function PluginCenter({ builtins }: Props) {
   const t = useT()
+  const builtinById = new Map(builtins.map((item) => [item.id, item]))
   const location = useLocation()
   const navigate = useNavigate()
   const data = usePluginCatalog()
@@ -202,22 +211,25 @@ export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, c
     else closePending.current = false
   }, [selectedId])
 
-  const busy = data.busyId !== null || restBusy || data.sourceBusy || data.reloadingLocal
+  const busy = data.busyId !== null || builtins.some((item) => item.busy) || data.sourceBusy || data.reloadingLocal
   const installedById = new Map(data.installed.map((entry) => [entry.info.id, entry]))
   const availableById = new Map(data.repository?.plugins.map((entry) => [entry.id, entry]) ?? [])
-  const builtin: PluginItem = {
-    id: 'rest', name: t('plugins.rest.name'), description: t('plugins.rest.subtitle'),
-    version: '', builtin: true,
-  }
-  const installedItems: PluginItem[] = [builtin, ...data.installed.map((entry) => ({
-    ...entry.info, installed: entry, available: availableById.get(entry.info.id),
-  }))]
+  const installedItems: PluginItem[] = [
+    ...builtins.map((entry) => ({
+      id: entry.id, name: entry.name, description: entry.description, version: '', builtin: true,
+    })),
+    ...data.installed.map((entry) => ({
+      ...entry.info, installed: entry, available: availableById.get(entry.info.id),
+    })),
+  ]
   const discoverItems: PluginItem[] = (data.repository?.plugins ?? []).map((entry) => ({
     ...entry, available: entry, installed: installedById.get(entry.id),
   }))
   const allItems = new Map([...discoverItems, ...installedItems].map((item) => [item.id, item]))
   const selected = selectedId ? allItems.get(selectedId) : undefined
-  const selectedEnabled = selected?.builtin ? restEnabled : !!selected?.installed?.info.enabled
+  const selectedEnabled = selected?.builtin
+    ? builtinById.get(selected.id)?.enabled ?? false
+    : !!selected?.installed?.info.enabled
   const selectedError = selected?.installed?.info.error
   // Nav bar state for the detail: the toolbar material appears only once content is under the
   // bar (a translucent band over an empty background is just a smudge), and the plugin name
@@ -256,7 +268,9 @@ export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, c
   }, [selectedId, selected?.id])
   const normalized = query.trim().toLowerCase()
   const isInstalled = (item: PluginItem) => item.builtin || !!item.installed
-  const isEnabled = (item: PluginItem) => item.builtin ? restEnabled : !!item.installed?.info.enabled
+  const isEnabled = (item: PluginItem) => item.builtin
+    ? builtinById.get(item.id)?.enabled ?? false
+    : !!item.installed?.info.enabled
   // Repository order follows plugin IDs, which reads as random next to the display
   // names on the cards; sort every list by the name the user actually sees.
   const byName = (a: PluginItem, b: PluginItem) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
@@ -316,10 +330,13 @@ export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, c
     return ''
   }
   const installedBadge = (item: PluginItem) => tab === 'discover' && item.installed
-    ? <span className="ct-market-card-flag"><Check size={10} aria-hidden="true" />{t('pluginMarket.installed')}</span>
+    ? <Chip color="success" size="sm" variant="soft"><Check size={10} aria-hidden="true" />{t('pluginMarket.installed')}</Chip>
     : null
-  const icon = (item: PluginItem) => item.builtin ? <Armchair aria-hidden="true" /> : item.installed?.iconDataUrl
-    ? <img src={item.installed.iconDataUrl} alt="" /> : <Plug aria-hidden="true" />
+  const icon = (item: PluginItem) => item.builtin
+    ? builtinById.get(item.id)?.icon ?? null
+    : item.installed?.iconDataUrl
+      ? <img src={item.installed.iconDataUrl} alt="" />
+      : <Plug aria-hidden="true" />
   const installButton = (item: PluginItem) => (
     <Button size="sm" variant="tertiary" isDisabled={busy || data.loadingLocal || !!data.localError} onClick={() => void data.install(item.id)}>
       {data.busyId === item.id ? <LoaderCircle className="ct-market-spin" size={14} aria-hidden="true" /> : <ArrowDownToLine size={14} aria-hidden="true" />}
@@ -335,7 +352,7 @@ export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, c
   )
   // The switch is the whole action: no confirmation sheet, both directions apply directly.
   const toggleCard = (item: PluginItem, value: boolean) => {
-    if (item.builtin) { onToggleRest(value); return }
+    if (item.builtin) { builtinById.get(item.id)?.onToggle(value); return }
     void data.toggle(item.id, value)
   }
   // One toolbar button, two jobs: the installed tab reloads local plugins (restart enabled
@@ -379,7 +396,6 @@ export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, c
             </Tabs>
             <div className="ct-market-tools">
               <SearchField
-                className="ct-market-search"
                 value={query}
                 onChange={setQuery}
                 aria-label={t('pluginsCenter.searchPlaceholder')}
@@ -397,15 +413,31 @@ export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, c
                   <span>{t('plugins.external.openDir')}</span>
                 </Button>
                 <Tooltip delay={300}>
-                  <Button isIconOnly variant="ghost" size="sm" className="ct-market-toolbar-icon" aria-label={refreshLabel} isDisabled={refreshing} onClick={refreshActiveTab}><RefreshCw size={15} className={refreshing ? 'ct-market-spin' : undefined} aria-hidden="true" /></Button>
+                  <Button isIconOnly variant="ghost" size="sm" aria-label={refreshLabel} isDisabled={refreshing} onClick={refreshActiveTab}><RefreshCw size={15} className={refreshing ? 'ct-market-spin' : undefined} aria-hidden="true" /></Button>
                   <Tooltip.Content>{refreshLabel}</Tooltip.Content>
                 </Tooltip>
               </div>
             </div>
           </div>
 
-          {data.localError && <div className="ct-market-error" role="alert"><CircleAlert size={18} aria-hidden="true" /><div><strong>{t('pluginMarket.localFailed')}</strong><p>{data.localError}</p></div><Button size="sm" variant="tertiary" onClick={() => void data.refreshLocal()} isDisabled={data.loadingLocal}>{t('pluginMarket.retry')}</Button></div>}
-          {tab === 'discover' && data.remoteError && <div className="ct-market-error" role="alert"><CircleAlert size={18} aria-hidden="true" /><div><strong>{t('pluginMarket.remoteFailed')}</strong><p>{data.remoteError}</p><p>{t('pluginMarket.offlineHint')}</p>{!data.mirror && !data.source.startsWith('https://gitee.com/') && <p>{t('pluginMarket.mirrorSuggestion')}</p>}</div><Button size="sm" variant="tertiary" onClick={() => void data.refreshRemote()} isDisabled={busy || data.loadingRemote}>{t('pluginMarket.retry')}</Button></div>}
+          {data.localError && <Alert status="danger">
+            <Alert.Indicator><CircleAlert size={18} aria-hidden="true" /></Alert.Indicator>
+            <Alert.Content className="ct-market-error-content">
+              <Alert.Title>{t('pluginMarket.localFailed')}</Alert.Title>
+              <Alert.Description>{data.localError}</Alert.Description>
+            </Alert.Content>
+            <Button size="sm" variant="tertiary" onClick={() => void data.refreshLocal()} isDisabled={data.loadingLocal}>{t('pluginMarket.retry')}</Button>
+          </Alert>}
+          {tab === 'discover' && data.remoteError && <Alert status="danger">
+            <Alert.Indicator><CircleAlert size={18} aria-hidden="true" /></Alert.Indicator>
+            <Alert.Content className="ct-market-error-content">
+              <Alert.Title>{t('pluginMarket.remoteFailed')}</Alert.Title>
+              <Alert.Description>{data.remoteError}</Alert.Description>
+              <Alert.Description>{t('pluginMarket.offlineHint')}</Alert.Description>
+              {!data.mirror && !data.source.startsWith('https://gitee.com/') && <Alert.Description>{t('pluginMarket.mirrorSuggestion')}</Alert.Description>}
+            </Alert.Content>
+            <Button size="sm" variant="tertiary" onClick={() => void data.refreshRemote()} isDisabled={busy || data.loadingRemote}>{t('pluginMarket.retry')}</Button>
+          </Alert>}
 
           <section className="ct-market-grid" aria-label={t(tab === 'discover' ? 'pluginMarket.discover' : 'pluginMarket.myPlugins')} aria-busy={tab === 'discover' ? data.loadingRemote : data.loadingLocal}>
             {(tab === 'discover' ? data.loadingRemote && !data.repository : data.loadingLocal && data.installed.length === 0) ? (
@@ -418,7 +450,7 @@ export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, c
                   <span className={`ct-market-plugin-icon${item.builtin ? ' is-builtin' : ''}`}>{icon(item)}</span>
                   <div className="ct-market-card-copy"><h3>{item.name}</h3><span className="ct-market-card-meta">{item.builtin ? t('pluginsCenter.builtinTag') : <span className="ct-market-version">{item.version}{tab === 'installed' && updateCue(item)}</span>}{installedBadge(item)}</span></div>
                   {tab !== 'installed' && <ChevronRight size={15} className="ct-market-card-arrow" aria-hidden="true" />}
-                  {tab === 'installed' && <div className="ct-market-card-toggle">{updateVersion(item) && updateButton(item)}<Switch size="sm" isSelected={isEnabled(item)} isDisabled={!!item.installed?.info.error || (item.builtin && !restReady)} aria-label={t('pluginMarket.enableFor', { name: item.name })} onChange={(value) => toggleCard(item, value)}>
+                  {tab === 'installed' && <div className="ct-market-card-toggle">{updateVersion(item) && updateButton(item)}<Switch size="sm" isSelected={isEnabled(item)} isDisabled={!!item.installed?.info.error || (item.builtin && !builtinById.get(item.id)?.ready)} aria-label={t('pluginMarket.enableFor', { name: item.name })} onChange={(value) => toggleCard(item, value)}>
                     <Switch.Content>
                       <Switch.Control><Switch.Thumb /></Switch.Control>
                     </Switch.Content>
@@ -433,7 +465,7 @@ export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, c
                   {!isInstalled(item) && installButton(item)}
                 </div>}
               </Card>
-            )) : <div className="ct-market-empty"><Search size={25} aria-hidden="true" /><h3>{t(query ? 'plugins.searchEmpty' : 'pluginMarket.noPlugins')}</h3><p>{t(query ? 'pluginMarket.searchHint' : 'pluginMarket.retryHint')}</p>{query && <Button variant="tertiary" onClick={() => setQuery('')}>{t('pluginMarket.clearSearch')}</Button>}</div>}
+            )) : <EmptyState className="ct-market-empty"><Search size={25} aria-hidden="true" /><h3>{t(query ? 'plugins.searchEmpty' : 'pluginMarket.noPlugins')}</h3><p>{t(query ? 'pluginMarket.searchHint' : 'pluginMarket.retryHint')}</p>{query && <Button variant="tertiary" onClick={() => setQuery('')}>{t('pluginMarket.clearSearch')}</Button>}</EmptyState>}
           </section>
 
         </main>
@@ -445,18 +477,24 @@ export function PluginCenter({ restEnabled, restBusy, restReady, onToggleRest, c
                 <span className="ct-plugin-detail-nav-title" aria-hidden="true">{selected.name}</span>
               </div>
               <header className="ct-plugin-detail-header">
-                <div className="ct-plugin-detail-identity"><span className={`ct-market-plugin-icon is-large${selected.builtin ? ' is-builtin' : ''}`}>{icon(selected)}</span><div className="ct-plugin-detail-titles"><h2 id="ct-plugin-detail-title" ref={detailHeading} tabIndex={-1}>{selected.name}</h2><span className="ct-plugin-tag">{selected.builtin ? t('pluginsCenter.builtinTag') : <>{selected.installed?.info.version ?? selected.version}{updateCue(selected)}</>}</span></div>{isInstalled(selected) ? <Switch size="sm" isSelected={selectedEnabled} isDisabled={busy || !!selectedError || (!!selected.builtin && !restReady)} aria-label={t('pluginMarket.enableFor', { name: selected.name })} onChange={(value) => { if (selected.builtin) onToggleRest(value); else void data.toggle(selected.id, value) }}>
+                <div className="ct-plugin-detail-identity"><span className={`ct-market-plugin-icon is-large${selected.builtin ? ' is-builtin' : ''}`}>{icon(selected)}</span><div className="ct-plugin-detail-titles"><h2 id="ct-plugin-detail-title" ref={detailHeading} tabIndex={-1}>{selected.name}</h2><Chip color="default" size="sm" variant="soft">{selected.builtin ? t('pluginsCenter.builtinTag') : <>{selected.installed?.info.version ?? selected.version}{updateCue(selected)}</>}</Chip></div>{isInstalled(selected) ? <Switch size="sm" isSelected={selectedEnabled} isDisabled={busy || !!selectedError || (!!selected.builtin && !builtinById.get(selected.id)?.ready)} aria-label={t('pluginMarket.enableFor', { name: selected.name })} onChange={(value) => { if (selected.builtin) builtinById.get(selected.id)?.onToggle(value); else void data.toggle(selected.id, value) }}>
                   <Switch.Content>
                     <Switch.Control><Switch.Thumb /></Switch.Control>
                   </Switch.Content>
                 </Switch> : installButton(selected)}</div>
                 <p className="ct-plugin-detail-description">{selected.description || t('plugins.external.noDescription')}</p>
               </header>
-              {selectedError && <div className="ct-market-error" role="alert"><CircleAlert size={17} aria-hidden="true" /><div><strong>{t('pluginMarket.needsAttention')}</strong><p>{selectedError}</p></div></div>}
+              {selectedError && <Alert status="danger">
+                <Alert.Indicator><CircleAlert size={17} aria-hidden="true" /></Alert.Indicator>
+                <Alert.Content className="ct-market-error-content">
+                  <Alert.Title>{t('pluginMarket.needsAttention')}</Alert.Title>
+                  <Alert.Description>{selectedError}</Alert.Description>
+                </Alert.Content>
+              </Alert>}
               <div className="ct-plugin-detail-body" key={selected.id}>
-                {selected.builtin ? children : selected.installed ? <>
+                {selected.builtin ? builtinById.get(selected.id)?.content : selected.installed ? <>
                   {selectedEnabled && !selectedError && <ExternalPluginSettings id={selected.id} hasSettings={selected.installed.info.hasSettings} contentMtimeMs={selected.installed.info.contentMtimeMs} />}
-                  <section className="ct-plugin-group ct-market-installation"><h3 className="ct-plugin-group-title">{t('pluginMarket.installation')}</h3><dl><div><dt>{t('pluginMarket.identifier')}</dt><dd>{selected.id}</dd></div><div><dt>{t('pluginMarket.source')}</dt><dd>{selected.installed.info.sourceRepository ?? t('pluginMarket.sourceUnknown')}</dd></div>{selected.installed.info.sourceCommit && <div><dt>{t('pluginMarket.sourceCommit')}</dt><dd><code>{selected.installed.info.sourceCommit}</code></dd></div>}<div><dt>{t('plugins.external.dir')}</dt><dd><code>{selected.installed.info.dir}</code></dd></div></dl><div className="ct-market-remove-row"><p>{t('pluginMarket.uninstallHint')}</p><Button variant="danger-soft" isDisabled={busy} onClick={() => setRemoveId(selected.id)}><Trash2 size={14} aria-hidden="true" />{t('pluginMarket.uninstall')}</Button></div></section>
+                  <section className="ct-plugin-group ct-market-installation"><h3 className="ct-plugin-group-title">{t('pluginMarket.installation')}</h3><dl><div><dt>{t('pluginMarket.identifier')}</dt><dd>{selected.id}</dd></div><div><dt>{t('pluginMarket.source')}</dt><dd>{selected.installed.info.sourceRepository ?? t('pluginMarket.sourceUnknown')}</dd></div>{selected.installed.info.sourceCommit && <div><dt>{t('pluginMarket.sourceCommit')}</dt><dd><Code>{selected.installed.info.sourceCommit}</Code></dd></div>}<div><dt>{t('plugins.external.dir')}</dt><dd><Code>{selected.installed.info.dir}</Code></dd></div></dl><Separator elementType="hr" isDecorative /><div className="ct-market-remove-row"><p>{t('pluginMarket.uninstallHint')}</p><Button variant="danger-soft" isDisabled={busy} onClick={() => setRemoveId(selected.id)}><Trash2 size={14} aria-hidden="true" />{t('pluginMarket.uninstall')}</Button></div></section>
                 </> : null}
               </div>
             </>}

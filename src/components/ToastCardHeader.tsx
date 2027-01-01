@@ -13,6 +13,7 @@ export function ToastCardHeader({
   children,
   onClose,
   showClose = true,
+  closeButton,
   className,
   leftClassName,
   titleClassName,
@@ -24,6 +25,7 @@ export function ToastCardHeader({
   children?: ReactNode
   onClose?: () => void
   showClose?: boolean
+  closeButton?: ReactNode
   className?: string
   leftClassName?: string
   titleClassName?: string
@@ -31,6 +33,19 @@ export function ToastCardHeader({
   closeStyle?: CSSProperties
 }) {
   const t = useT()
+  const close = closeButton ?? (onClose && (
+    <Button
+      isIconOnly
+      size="sm"
+      variant="ghost"
+      aria-label={t('common.close')}
+      className={closeClassName ? `ct-toast-card-close ${closeClassName}` : 'ct-toast-card-close'}
+      style={closeStyle}
+      onClick={onClose}
+    >
+      <X size={16} />
+    </Button>
+  ))
   return (
     <div className={className ? `header ${className}` : 'header'}>
       <div className={leftClassName ? `header-left ${leftClassName}` : 'header-left'}>
@@ -38,19 +53,7 @@ export function ToastCardHeader({
         <h2 className={titleClassName ? `title ${titleClassName}` : 'title'}>{title}</h2>
         {children}
       </div>
-      {showClose && onClose && (
-        <Button
-          isIconOnly
-          size="sm"
-          variant="ghost"
-          aria-label={t('common.close')}
-          className={closeClassName ? `ct-toast-card-close ${closeClassName}` : 'ct-toast-card-close'}
-          style={closeStyle}
-          onClick={onClose}
-        >
-          <X size={16} />
-        </Button>
-      )}
+      {showClose && close}
     </div>
   )
 }

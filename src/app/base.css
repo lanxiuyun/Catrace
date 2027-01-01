@@ -45,8 +45,18 @@ textarea,
 [data-theme='dark'] *::-webkit-scrollbar-thumb { background-color: rgba(255, 255, 255, 0.24); }
 [data-theme='dark'] *::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.4); }
 
-/* 默认 HeroUI Card 沿用 Catrace 卡片色：浅色 #fbfbfb，深色 #2b2b2b。
-   仅调整默认变体底色，圆角、阴影仍由 HeroUI 提供，其余变体不受影响。 */
+/* HeroUI Card 的默认变体沿用 Catrace 卡片色：亮色 #fbfbfb，深色 HeroUI surface。 */
 .card--default {
   background-color: var(--ct-card-bg);
+}
+
+.button.button--sm {
+  height: 1.75rem;
+  padding: 0 0.5rem;
+}
+
+.button--sm.button--icon-only {
+  width: 1.75rem;
+  flex-shrink: 0;
+  padding: 0;
 }

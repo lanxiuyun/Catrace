@@ -7,7 +7,7 @@ import {
 } from '../../../api/tauri'
 import { useT } from '../../i18n'
 import { showToast } from '../../ui/toast'
-import { SettingRow } from './SettingRow'
+import { PreferenceRow } from './PreferenceRow'
 
 export function ScreenActivitySetting() {
   const t = useT()
@@ -55,7 +55,7 @@ export function ScreenActivitySetting() {
 
   return (
     <>
-      <SettingRow title={t('settings.media.screenTitle')} desc={t('settings.media.screenDesc')}>
+      <PreferenceRow title={t('settings.media.screenTitle')} desc={t('settings.media.screenDesc')}>
         <div className="ct-settings-side">
           {status?.supported === false && (
             <Chip size="sm" variant="soft" color="default">
@@ -73,7 +73,7 @@ export function ScreenActivitySetting() {
             </Switch.Content>
           </Switch>
         </div>
-      </SettingRow>
+      </PreferenceRow>
       {status?.supported && status.enabled && status.active === null && (
         <div className="ct-settings-hint">
           {t('settings.media.screenFallback')}

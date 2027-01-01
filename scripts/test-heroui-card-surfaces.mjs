@@ -46,7 +46,7 @@ const descendants = node => React.isValidElement(node)
 
 for (const [path, name, props, className, tag] of [
   ['src/components/SettingsCard.tsx', 'SettingsCard', { title: 'Group', children: 'Rows' }, null, 'div'],
-  ['src/app/pages/settings/SettingsCard.tsx', 'SettingsCard', { label: 'System', children: 'Controls' }, 'ct-settings-card', 'div'],
+  ['src/app/pages/settings/PreferenceCard.tsx', 'PreferenceCard', { label: 'System', children: 'Controls' }, 'ct-settings-card', 'div'],
   ['src/app/pages/debug/DebugPanel.tsx', 'DebugPanel', { title: 'Status', meta: 'Meta', children: 'Content' }, 'ct-debug-panel', 'section'],
   ['src/app/pages/debug/SpecialDayPreview.tsx', 'SpecialDayPreview', {}, 'ct-debug-panel', 'section'],
 ]) {
@@ -75,11 +75,12 @@ test('plugin settings cards keep no custom stylesheet', () => {
   assert.doesNotMatch(source('src/components/SettingsCard.tsx'), /\.css'/)
 })
 
-test('HeroUI cards share the app card background token', () => {
+test('HeroUI default cards share the app card color and keep dark fields raised', () => {
   const theme = source('src/styles/theme.css')
-  // 卡片底是有意偏离 HeroUI 的定稿色：浅色 #fbfbfb / 深色 #101010；其余 token 指向 HeroUI。
   assert.match(theme, /--ct-card-bg:\s*#fbfbfb/)
-  assert.match(theme, /\[data-theme=['"]dark['"]\][\s\S]*?--ct-card-bg:\s*#101010/)
+  assert.match(theme, /\[data-theme=['"]dark['"]\][\s\S]*?--ct-card-bg:\s*var\(--surface\)/)
+  assert.match(theme, /\[data-theme=['"]dark['"]\][\s\S]*?--field-background:\s*var\(--surface-secondary\)/)
+  assert.match(theme, /\[data-theme=['"]dark['"]\]\s*\.radix-themes/)
   assert.match(source('src/app/base.css'), /\.card--default\s*\{[^}]*background-color:\s*var\(--ct-card-bg\)/)
   for (const [path, selector] of [
     ['src/app/pages/settings.css', '.ct-settings-card'],
@@ -90,7 +91,7 @@ test('HeroUI cards share the app card background token', () => {
     const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const rule = source(path).match(new RegExp(`${escaped}\\s*\\{([^}]+)\\}`))
     assert.ok(rule, `${path} defines ${selector}`)
-    assert.match(rule[1], /var\(--ct-card-bg\)/, `${selector} uses the card background token`)
+    assert.doesNotMatch(rule[1], /background(?:-color)?\s*:/, `${selector} must not override the shared card color`)
   }
 })
 
@@ -116,7 +117,9 @@ test('activity cards retain summary button, matching detail IDs and expand/colla
     assert.equal(button.type, 'button'); assert.equal(button.props.type, 'button')
     assert.equal(button.props['aria-controls'], detail.props.id)
     assert.equal(button.props['aria-expanded'], false); assert.equal(detail.props['aria-hidden'], true)
-    assert.match(renderToStaticMarkup(card), /data-slot="card"/)
+    const html = renderToStaticMarkup(card)
+    assert.match(html, /data-slot="card"/)
+    assert.ok(html.includes('card--default'))
   }
   assert.equal(cards[0].props.children[0].props.onClick, undefined, 'summary click bubbles to Card without double toggling')
   cards[0].props.onClick()

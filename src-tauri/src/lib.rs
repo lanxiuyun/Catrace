@@ -5,6 +5,7 @@ mod event;
 mod event_http;
 mod log;
 mod media_audio;
+mod mobile_bridge;
 mod node_runtime;
 mod notification_listener;
 mod special_day;
@@ -25,10 +26,9 @@ mod screen_activity;
 mod window_manager;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use active_win_pos_rs::get_active_window;
 use base64::Engine;
@@ -68,15 +68,30 @@ fn request_accessibility_permission() -> bool {
     true
 }
 
-fn start_input_sampling(
+fn start_activity_sampling(
     state: Arc<Mutex<ActivityState>>,
-    signal_core: Arc<signal::SignalCore>,
     started: Arc<AtomicBool>,
 ) {
-    // 键盘/鼠标采集下沉到 signal 模块：
-    // - 保留 legacy ActivityState.count 的 2s 去重语义（休息判定不变）
-    // - 同时写入 Signal 分钟桶（键计数/可选序列、鼠标每秒位移）
-    signal::start_input_sampling(state, signal_core, started);
+    // Windows/macOS 直接读系统 idle；Linux 用 X11 / GNOME Wayland idle。
+    signal::start_activity_sampling(state, started);
+}
+
+const FULLSCREEN_SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
+const FULLSCREEN_SAMPLE_SECONDS: u32 = 2;
+const FULLSCREEN_SECONDS_CAP: u32 = 60;
+
+fn start_fullscreen_sampling(state: Arc<Mutex<ActivityState>>, app_handle: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(FULLSCREEN_SAMPLE_INTERVAL).await;
+            if window_manager::is_fullscreen_reminder_open(&app_handle) {
+                let mut activity = state.lock().unwrap();
+                activity.fullscreen_seconds =
+                    (activity.fullscreen_seconds + FULLSCREEN_SAMPLE_SECONDS)
+                        .min(FULLSCREEN_SECONDS_CAP);
+            }
+        }
+    });
 }
 
 // ------------------------------------------------------------------
@@ -96,7 +111,8 @@ struct MediaDebugInfo {
     focus_process_path: String,
 
     media_active: bool,
-    mouse_keyboard_count: u32,
+    external_active: bool,
+    active_seconds: u32,
     screen_active: Option<bool>,
     active: bool,
 }
@@ -107,34 +123,38 @@ struct MediaDebugInfo {
 /// - 无音频输出 → 不活跃（接受静音看视频被误判为不活跃）。
 /// - 有音频输出 → 检查每个音频输出进程自身是否在白名单；
 ///   任一非白名单进程 → 活跃，全部白名单 → 不活跃。
-/// - 音频检测失败 → 不活跃。
+/// - 音频检测失败 → 未知（不写入来源）。
 #[cfg(windows)]
-fn is_media_active(whitelist: &[String]) -> bool {
-    media_audio::is_media_audio_active(whitelist)
+fn is_media_active(whitelist: &[String]) -> Option<bool> {
+    media_audio::is_media_audio_active(whitelist).ok()
 }
 
 /// 非 Windows：目前尚未实现系统级音频检测，媒体计入活跃暂不可用。
 #[cfg(not(windows))]
-fn is_media_active(_whitelist: &[String]) -> bool {
-    false
+fn is_media_active(_whitelist: &[String]) -> Option<bool> {
+    None
 }
 
 #[derive(Default)]
 pub struct ActivityState {
-    pub count: u32,
-    pub last_cursor: (i32, i32),
-    pub key_debounce: Option<Instant>,
+    /// 当前分钟累计的活跃秒数（2s 采样命中一次记 2 秒）。
+    pub active_seconds: u32,
+    /// 当前分钟是否至少成功读取过一次系统 idle。
+    pub idle_sampled: bool,
+    /// 当前分钟全屏休息提醒累计存在的秒数。
+    pub fullscreen_seconds: u32,
     /// 最近一次分钟结算时的媒体活跃结果，供 get_activity_snapshot 复用
     pub media_active_snapshot: bool,
     pub screen: activity::ScreenState,
 }
 
 /// 轻量活跃快照，供休息计时卡片每 2 秒轮询使用。
-/// 只读键鼠计数、媒体快照、屏幕与全屏状态，避免会话枚举开销。
+/// 只读活跃秒数、媒体快照、屏幕与全屏状态，避免会话枚举开销。
 #[derive(serde::Serialize)]
 struct ActivitySnapshot {
-    count: u32,
+    active_seconds: u32,
     media_active: bool,
+    external_active: bool,
     fullscreen_active: bool,
     screen_active: Option<bool>,
 }
@@ -143,13 +163,19 @@ struct ActivitySnapshot {
 async fn get_activity_snapshot(
     window: tauri::WebviewWindow,
     activity: tauri::State<'_, Arc<Mutex<ActivityState>>>,
+    db: tauri::State<'_, db::Db>,
 ) -> Result<ActivitySnapshot, String> {
-    let s = activity.lock().unwrap();
     let fullscreen_active = window_manager::is_fullscreen_reminder_open(window.app_handle());
+    let external_active = db
+        .get_activity_sources(activity::current_record_timestamp())
+        .map(|sources| activity::has_active_plugin_source(&sources))
+        .unwrap_or(false);
+    let s = activity.lock().unwrap();
     Ok(ActivitySnapshot {
-        count: s.count,
+        active_seconds: s.active_seconds,
         // 复用最近一次分钟结算的媒体快照，避免每次轮询重复枚举音频会话
         media_active: s.media_active_snapshot,
+        external_active,
         fullscreen_active,
         screen_active: s.screen.active(),
     })
@@ -199,10 +225,14 @@ async fn get_media_debug_info(
     db: tauri::State<'_, db::Db>,
     whitelist: tauri::State<'_, Arc<Mutex<Vec<String>>>>,
 ) -> Result<MediaDebugInfo, String> {
-    let (mouse_keyboard_count, screen_active) = {
+    let (active_seconds, screen_active) = {
         let s = activity.lock().unwrap();
-        (s.count, s.screen.active())
+        (s.active_seconds, s.screen.active())
     };
+    let external_sources = db
+        .get_activity_sources(activity::current_record_timestamp())
+        .unwrap_or_default();
+    let external_active = activity::has_active_plugin_source(&external_sources);
     let _locale = db.get_setting("locale", "zh-CN");
 
     // 获取音频会话信息（Windows），避免长时间持有 state 锁
@@ -213,7 +243,7 @@ async fn get_media_debug_info(
                 session.whitelisted =
                     media_audio::is_session_whitelisted(session, &whitelist_clone);
             }
-            let active = media_audio::is_media_audio_active(&whitelist_clone);
+            let active = media_audio::is_media_audio_active(&whitelist_clone).unwrap_or(false);
             (sessions, active, None)
         }
         Err(e) => (Vec::new(), false, Some(e)),
@@ -235,11 +265,12 @@ async fn get_media_debug_info(
     };
 
     let media_active = db.get_setting("video_active_enabled", "true") == "true"
-        && is_media_active(&whitelist_clone);
-    let active = activity::resolve_active(
-        mouse_keyboard_count >= 3,
+        && is_media_active(&whitelist_clone).unwrap_or(false);
+    let active = activity::resolve_active_with_sources(
+        activity::minute_is_active(active_seconds),
         media_active,
         screen_active,
+        &external_sources,
         window_manager::is_fullscreen_reminder_open(window.app_handle()),
     );
 
@@ -251,7 +282,8 @@ async fn get_media_debug_info(
         focus_app_name: focus_app,
         focus_process_path: focus_path,
         media_active,
-        mouse_keyboard_count,
+        external_active,
+        active_seconds,
         screen_active,
         active,
     })
@@ -741,11 +773,6 @@ fn set_fullscreen_settings(
 }
 
 #[tauri::command]
-fn get_mouse_position(state: tauri::State<Arc<Mutex<ActivityState>>>) -> (i32, i32) {
-    state.lock().unwrap().last_cursor
-}
-
-#[tauri::command]
 fn get_reminder_data(
     label: String,
     store: tauri::State<ReminderWindowStore>,
@@ -937,7 +964,7 @@ pub(crate) fn create_fullscreen_window(
 pub fn run() {
     let state = Arc::new(Mutex::new(ActivityState::default()));
     let reminder_state = Arc::new(Mutex::new(ReminderState::default()));
-    let input_sampling_started = Arc::new(AtomicBool::new(false));
+    let activity_sampling_started = Arc::new(AtomicBool::new(false));
 
     let reminder_state_clone = reminder_state.clone();
 
@@ -998,7 +1025,7 @@ pub fn run() {
             app.manage(plugin_windows.clone());
             app.manage(plugin_sidecars.clone());
 
-            // Signal 采集内核（前台 1Hz 不依赖辅助功能；键鼠仍走 accessibility 门闩）
+            // Signal 采集内核（前台 1Hz；活跃判定优先读系统 idle，不依赖键鼠监听）
             let signal_core = Arc::new(signal::SignalCore::new());
             app.manage(signal_core.clone());
             signal::start_foreground_sampling(signal_core.clone());
@@ -1037,52 +1064,11 @@ pub fn run() {
             plugin_windows.schedule_sync(app.app_handle().clone(), plugin_mgr.clone());
             plugin_sidecars.schedule_sync(app.app_handle().clone(), plugin_mgr.clone());
 
-            if accessibility_permission_granted() {
-                start_input_sampling(
-                    state.clone(),
-                    signal_core.clone(),
-                    input_sampling_started.clone(),
-                );
-            } else {
-                // macOS: 无辅助功能权限（常见于更新替换 bundle 后 TCC 重置授权）。
-                // 先跑免权限兜底采样（系统空闲秒数 + 光标位移），忙闲判定照常工作；
-                // 授权后停掉兜底、切换到完整采样。
-                #[cfg(target_os = "macos")]
-                let fallback_active = {
-                    let active = Arc::new(AtomicBool::new(true));
-                    signal::start_input_sampling_fallback(
-                        state.clone(),
-                        signal_core.clone(),
-                        active.clone(),
-                    );
-                    eprintln!("[accessibility] fallback input sampling started");
-                    active
-                };
-                eprintln!(
-                    "[accessibility] permission not granted; waiting to start input sampling"
-                );
-                let sampling_state = state.clone();
-                let sampling_signal = signal_core.clone();
-                let sampling_started = input_sampling_started.clone();
-                #[cfg(target_os = "macos")]
-                let fallback_for_waiter = fallback_active.clone();
-                thread::spawn(move || loop {
-                    if sampling_started.load(Ordering::SeqCst) {
-                        break;
-                    }
-                    if accessibility_permission_granted() {
-                        #[cfg(target_os = "macos")]
-                        fallback_for_waiter.store(false, Ordering::SeqCst);
-                        start_input_sampling(
-                            sampling_state,
-                            sampling_signal,
-                            sampling_started,
-                        );
-                        break;
-                    }
-                    thread::sleep(Duration::from_secs(3));
-                });
-            }
+            start_activity_sampling(
+                state.clone(),
+                activity_sampling_started.clone(),
+            );
+            start_fullscreen_sampling(state.clone(), app.app_handle().clone());
 
             // 预创建 Toast 窗口（隐藏），避免通知到达时动态创建抢焦点；
             // 轻量模式下不预创建，首次通知到达时按需重建
@@ -1090,10 +1076,30 @@ pub fn run() {
                 reminder_toast::prepare_toast_window(app.app_handle());
             }
 
+            // Fullscreen games bypass desktop composition: defer toasts until the game exits
+            let fullscreen_guard_bus = app.state::<crate::bus::EventBus>().inner().clone();
+            reminder_toast::start_fullscreen_toast_guard(app.app_handle().clone(), fullscreen_guard_bus);
+
             // Event SDK HTTP API (127.0.0.1:26526) — external publish/update/resolve
             let event_bus_for_http = app.state::<crate::bus::EventBus>().inner().clone();
             let plugin_mgr_for_http = app.state::<plugins::PluginManager>().inner().clone();
             event_http::start_server(event_bus_for_http, db.clone(), plugin_mgr_for_http);
+
+            // Mobile companion bridge (0.0.0.0:26527): phone pairing, notifications and replies
+            let mobile_bus = app.state::<crate::bus::EventBus>().inner().clone();
+            let mobile_activity_db = db.clone();
+            let mobile_active_state = state.clone();
+            let mobile_state = mobile_bridge::BridgeInner::new(
+                db.clone(),
+                mobile_bridge::tauri_config_store(app.app_handle().clone()),
+                mobile_bridge::bus_publisher(mobile_bus, app.app_handle().clone()),
+                Arc::new(move || mobile_bridge::record_phone_activity(&mobile_activity_db)),
+                Arc::new(move || {
+                    let guard = mobile_active_state.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.active_seconds > 0 || guard.screen.active() == Some(true)
+                }),
+            );
+            app.manage(mobile_state);
 
             // Windows 系统通知转发：设置开启时恢复监听（UserNotificationListener）
             app.manage(notification_listener::NotificationForwardState::default());
@@ -1123,7 +1129,7 @@ pub fn run() {
                 loop {
                     minute.tick().await;
                     // 在获取 settle_state 锁之前，先完成所有可能阻塞的系统调用。
-                    // 如果 is_media_active() 卡住，不会阻塞键鼠计数线程。
+                    // 如果 is_media_active() 卡住，不会阻塞 idle 采样线程。
                     // 前台应用改由 signal 1Hz 采样，settle 不再同步 get_active_window。
                     let media_enabled =
                         db_clone.get_setting("video_active_enabled", "true") == "true";
@@ -1131,10 +1137,12 @@ pub fn run() {
                         let whitelist = media_whitelist_for_settle.lock().unwrap().clone();
                         is_media_active(&whitelist)
                     } else {
-                        false
+                        None
                     };
-                    let is_fullscreen = window_manager::is_fullscreen_reminder_open(&app_handle);
-                    let timestamp = chrono::Local::now().timestamp() / 60 * 60;
+                    let is_fullscreen_now =
+                        window_manager::is_fullscreen_reminder_open(&app_handle);
+                    let observed_at = chrono::Local::now().timestamp();
+                    let timestamp = observed_at / 60 * 60;
 
                     // Drain completed signal minutes; use dominant app for this settle row.
                     let process_name =
@@ -1142,38 +1150,89 @@ pub fn run() {
                             .filter(|s| !s.is_empty())
                             .unwrap_or_else(|| "unknown".to_string());
 
-                    // 先短暂取出并清零键鼠计数，同时保存媒体/全屏快照，
+                    // 先短暂取出并清零活跃秒数，同时保存媒体/全屏快照，
                     // 后续写 DB、提醒、Toast 都不再持有 ActivityState 锁。
                     // 避免 Toast 定位读取同一个锁导致死锁。
-                    let (count, screen_active) = {
+                    let (active_seconds, screen_active, idle_sampled, fullscreen_seconds) = {
                         let mut s = settle_state.lock().unwrap();
-                        let count = s.count;
-                        s.count = 0;
+                        let active_seconds = s.active_seconds;
+                        s.active_seconds = 0;
+                        let idle_sampled = s.idle_sampled;
+                        s.idle_sampled = false;
+                        let fullscreen_seconds = s.fullscreen_seconds;
+                        s.fullscreen_seconds = 0;
                         // 保存媒体快照，供 get_activity_snapshot 复用，避免前端轮询重复枚举音频会话
-                        s.media_active_snapshot = media_active;
-                        (count, s.screen.active())
+                        s.media_active_snapshot = media_active.unwrap_or(false);
+                        (
+                            active_seconds,
+                            s.screen.active(),
+                            idle_sampled,
+                            fullscreen_seconds,
+                        )
                     };
 
-                    // 全屏提醒期间：鼠标键盘不计活跃，视为休息
-                    let active = activity::resolve_active(
-                        count >= 3,
-                        media_active,
-                        screen_active,
-                        is_fullscreen,
-                    );
+                    // 先落本地来源；外部插件来源已经按同一分钟写入。最终活跃
+                    // 只从来源表融合，避免结算层再维护一套优先级。
+                    let input_active = activity::minute_is_active(active_seconds);
+                    let mut local_sources = Vec::with_capacity(3);
+                    if idle_sampled {
+                        local_sources.push((activity::SOURCE_INPUT, input_active));
+                    }
+                    if let Some(media_active) = media_active {
+                        local_sources.push((activity::SOURCE_MEDIA, media_active));
+                    }
+                    if let Some(screen_active) = screen_active {
+                        local_sources.push((activity::SOURCE_SCREEN, screen_active));
+                    }
+                    for (source, source_active) in local_sources {
+                        if let Err(e) = db_clone.upsert_activity_source(
+                            timestamp,
+                            source,
+                            source_active,
+                            observed_at,
+                        ) {
+                            log_error!("db", "Failed to write activity source {source}: {e}");
+                        }
+                    }
+                    let fullscreen_gate = activity::fullscreen_gate_applies(fullscreen_seconds);
+                    if fullscreen_gate {
+                        if let Err(e) = db_clone.upsert_activity_source(
+                            timestamp,
+                            activity::SOURCE_FULLSCREEN,
+                            true,
+                            observed_at,
+                        ) {
+                            log_error!("db", "Failed to write fullscreen activity gate: {e}");
+                        }
+                    }
+                    let active = match db_clone.settle_record_from_sources(timestamp, &process_name)
+                    {
+                        Ok(Some(active)) => active,
+                        Ok(None) => {
+                            log_debug!(
+                                "settle",
+                                "no activity sources (idle_sampled={idle_sampled}, media_available={}); leaving minute unknown",
+                                media_active.is_some()
+                            );
+                            continue;
+                        }
+                        Err(e) => {
+                            log_error!("db", "Failed to settle activity sources: {e}");
+                            continue;
+                        }
+                    };
                     // 逐分钟结算属高频诊断细节，降为 debug；活跃/休息的可见信号走 reminder/bus
                     log_debug!(
                         "settle",
-                        "count={} media={} screen={:?} fscreen={} active={}",
-                        count,
+                        "active_seconds={} media={:?} screen={:?} fullscreen_seconds={} fullscreen_gate={} fscreen_now={} active={}",
+                        active_seconds,
                         media_active,
                         screen_active,
-                        is_fullscreen,
+                        fullscreen_seconds,
+                        fullscreen_gate,
+                        is_fullscreen_now,
                         active
                     );
-                    if let Err(e) = db_clone.insert_record(timestamp, active, &process_name) {
-                        log_error!("db", "Failed to write to database: {}", e);
-                    }
                     let locale = db_clone.get_setting("locale", "zh-CN");
                     rest_plugin::on_minute_settled(
                         active,
@@ -1182,7 +1241,7 @@ pub fn run() {
                         &locale,
                         &db_clone,
                         &store_for_settle,
-                        is_fullscreen,
+                        is_fullscreen_now,
                         &event_bus_for_settle,
                     );
 
@@ -1295,7 +1354,6 @@ pub fn run() {
             set_reminder_text,
             get_fullscreen_settings,
             set_fullscreen_settings,
-            get_mouse_position,
             get_reminder_data,
             close_reminder_window,
             window_manager::set_window_active_mode,
@@ -1309,6 +1367,23 @@ pub fn run() {
             event_http::get_event_sdk_status,
             event_http::set_event_sdk_enabled,
             event_http::rotate_event_sdk_token,
+            mobile_bridge::get_mobile_bridge_status,
+            mobile_bridge::set_mobile_bridge_enabled,
+            mobile_bridge::discover_mobile_phones,
+            mobile_bridge::send_mobile_pair_invite,
+            mobile_bridge::get_mobile_pair_requests,
+            mobile_bridge::respond_mobile_pair_request,
+            mobile_bridge::update_mobile_bridge_config,
+            mobile_bridge::update_mobile_notification_settings,
+            mobile_bridge::block_mobile_app,
+            mobile_bridge::block_mobile_title,
+            mobile_bridge::clear_mobile_chat_history,
+            mobile_bridge::get_mobile_thread_messages,
+            mobile_bridge::remove_mobile_device,
+            mobile_bridge::rotate_mobile_bridge_token,
+            mobile_bridge::send_mobile_bridge_otp_test,
+            mobile_bridge::write_clipboard_text,
+            mobile_bridge::reply_mobile_bridge,
             notification_listener::get_notification_forward_status,
             notification_listener::set_notification_forward_enabled,
             notification_listener::set_notification_takeover_enabled,
@@ -1356,6 +1431,7 @@ pub fn run() {
             plugin_api::plugin_api_notification_show,
             plugin_api::plugin_api_event_publish,
             plugin_api::plugin_api_event_close,
+            plugin_api::plugin_api_activity_observe,
             plugin_api::plugin_api_get_activity,
             plugin_api::plugin_api_get_last_real_rest,
             plugin_api::plugin_api_get_records,
@@ -1383,10 +1459,7 @@ pub fn run() {
             plugin_commands::plugin_storage_set,
             plugin_commands::plugin_log,
             plugin_commands::plugin_write_clipboard,
-            signal::set_signal_key_sequence_enabled,
-            signal::set_signal_key_sequence_retention_hours,
             signal::get_signal_runtime_config,
-            signal::purge_key_sequences,
             signal::get_recent_signal_minutes,
         ])
         .build(tauri::generate_context!())

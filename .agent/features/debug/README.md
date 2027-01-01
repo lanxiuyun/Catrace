@@ -1,6 +1,6 @@
 # 调试页
 
-媒体检测、行为采集的实时观察台，Event SDK 也挂在这里。侧栏入口「调试」。
+媒体检测、系统 idle 活跃判定的实时观察台，Event SDK 也挂在这里。侧栏入口「调试」。
 
 ## 涉及文件
 
@@ -10,14 +10,14 @@
 - `src/app/pages/debug/SignalPanel.tsx` — Signal 分钟桶表
 - `src/app/pages/debug/AudioPanel.tsx` — 音频会话表
 - `src/app/pages/debug/EventSdkCard.tsx` — Event SDK 面板（设置卡结构）
-- `src/app/pages/debug/format.ts` — 分钟 / 鼠标位移 / 鼠标槽格式化
+- `src/app/pages/debug/format.ts` — 分钟与数字格式化
 - `src/app/pages/debug.css` — 页面全部样式
 - `src/i18n/locales/zh-CN.ts`、`src/i18n/locales/en-US.ts` — `debug.*` 词条
 
 ## 页面结构（按阅读顺序）
 
 1. **实时状态**：一行四格——当前状态（活跃/休息，蓝/绿点与概览页同义）、前台应用（hover 看进程路径）、媒体播放（附音频会话数）、本分钟 Signal 快照。标题右侧是「Toast 调试背景」开关
-2. **Signal 分钟桶**：最近 12 条；标题右侧显示键序列开关 / 保留时长 / 待落库桶数。表体固定 `max-height: 14rem`（约 5 行）**内部滚动、表头吸顶**——日志类长表不该把整页拉长
+2. **Signal 分钟桶**：最近 12 条；标题右侧显示待落库桶数。表体固定 `max-height: 14rem`（约 5 行）**内部滚动、表头吸顶**——日志类长表不该把整页拉长；表格只展示分钟 / 主导应用 / 前台采样
 3. **音频会话**：输出可用性、播放状态、会话数 + 会话表（进程 / PID / 峰值 / 白名单）
 4. **Event SDK**：启用开关 / API 地址 / 访问令牌；全宽面板（不要和音频会话并排——两块信息密度差太多，并排反而两边都显得空）
 

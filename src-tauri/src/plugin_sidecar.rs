@@ -101,6 +101,17 @@ enum SidecarOutput {
         #[serde(rename = "requestId")]
         request_id: String,
     },
+    #[serde(rename = "activity.observe")]
+    ActivityObserve {
+        #[serde(default)]
+        v: Option<u32>,
+        #[serde(rename = "requestId")]
+        request_id: String,
+        source: String,
+        #[serde(default)]
+        at: Option<i64>,
+        active: bool,
+    },
     #[serde(rename = "clipboard.write_text")]
     ClipboardWriteText {
         #[serde(default)]
@@ -829,12 +840,17 @@ fn handle_stdout_line(
             }
             let response = match ensure_sidecar_plugin_usable(plugins, plugin_id).and_then(|_| {
                 let activity = app.state::<Arc<Mutex<crate::ActivityState>>>();
+                let db = app.state::<crate::db::Db>();
+                let sources = db
+                    .get_activity_sources(crate::activity::current_record_timestamp())
+                    .unwrap_or_default();
                 let state = activity.lock().map_err(|e| e.to_string())?;
                 let fullscreen_active = crate::window_manager::is_fullscreen_reminder_open(app);
-                let active = crate::activity::resolve_active(
-                    state.count > 0,
+                let active = crate::activity::resolve_active_with_sources(
+                    state.active_seconds > 0,
                     state.media_active_snapshot,
                     state.screen.active(),
+                    &sources,
                     fullscreen_active,
                 );
                 Ok(serde_json::json!({
@@ -848,6 +864,48 @@ fn handle_stdout_line(
                     "requestId": request_id,
                     "ok": true,
                     "result": result,
+                }),
+                Err(error) => serde_json::json!({
+                    "v": 1,
+                    "op": "response",
+                    "requestId": request_id,
+                    "ok": false,
+                    "error": error,
+                }),
+            };
+            reply_sidecar(manager, plugin_id, &response);
+        }
+        SidecarOutput::ActivityObserve {
+            v,
+            request_id,
+            source,
+            at,
+            active,
+        } => {
+            if v != Some(1) {
+                log_warn!(
+                    "plugin-sidecar",
+                    "[{plugin_id}] activity.observe rejected: unsupported protocol {v:?}"
+                );
+                return;
+            }
+            let response = match ensure_sidecar_plugin_usable(plugins, plugin_id).and_then(|_| {
+                let db = app.state::<crate::db::Db>();
+                let at = at.unwrap_or_else(|| chrono::Local::now().timestamp());
+                crate::plugin_api::record_plugin_activity_observation(
+                    db.inner(),
+                    plugin_id,
+                    &source,
+                    at,
+                    active,
+                )
+            }) {
+                Ok(()) => serde_json::json!({
+                    "v": 1,
+                    "op": "response",
+                    "requestId": request_id,
+                    "ok": true,
+                    "result": true,
                 }),
                 Err(error) => serde_json::json!({
                     "v": 1,
@@ -1169,6 +1227,15 @@ mod tests {
         assert!(matches!(
             activity,
             SidecarOutput::ActivityGet { request_id, .. } if request_id == "a1"
+        ));
+        let observe = serde_json::from_str::<SidecarOutput>(
+            r#"{"v":1,"op":"activity.observe","requestId":"a2","source":"phone","active":true}"#,
+        )
+        .expect("activity.observe parses");
+        assert!(matches!(
+            observe,
+            SidecarOutput::ActivityObserve { request_id, source, active: true, at: None, .. }
+                if request_id == "a2" && source == "phone"
         ));
         let clipboard = serde_json::from_str::<SidecarOutput>(
             r#"{"v":1,"op":"clipboard.write_text","requestId":"c1","text":"123456"}"#,

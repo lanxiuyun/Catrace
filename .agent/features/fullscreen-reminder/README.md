@@ -56,4 +56,4 @@
 
 `set_fullscreen_settings` 在 `element_transforms` 为空字符串时保留已有值，避免 Settings 页调整背景覆盖用户在提醒页做的元素编辑。
 
-settle 是否把这一分钟记成休息，只看 `reminder-fullscreen` 窗口在不在（`get_webview_window`），不读进程内 `AtomicBool`。窗口没了就必须按真实键鼠/媒体算活跃。详见 [settle只看全屏窗口是否存在-不要缓存fullscreen_active.md](settle只看全屏窗口是否存在-不要缓存fullscreen_active.md)。
+全屏休息的强制休息来源按分钟累计：每 2 秒现场检查 `reminder-fullscreen-*` 窗口是否存在，累计到当前分钟的 `fullscreen_seconds`；结算时累计达到 15 秒才写 `host.fullscreen` gate。事实来源仍是窗口是否存在，不维护打开/关闭 flag，也不只在结算瞬间采样。详见 [settle只看全屏窗口是否存在-不要缓存fullscreen_active.md](settle只看全屏窗口是否存在-不要缓存fullscreen_active.md)。

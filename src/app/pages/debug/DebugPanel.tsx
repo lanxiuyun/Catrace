@@ -1,5 +1,19 @@
-import { useId, type ReactNode } from 'react'
-import { Card } from '@heroui/react'
+import { Children, Fragment, isValidElement, useId, type ReactNode } from 'react'
+import { Card, Separator } from '@heroui/react'
+
+function flatten(children: ReactNode): ReactNode[] {
+  return Children.toArray(children).flatMap(child =>
+    isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment
+      ? flatten(child.props.children)
+      : [child],
+  )
+}
+
+function isDebugRow(node: ReactNode): boolean {
+  return isValidElement<{ className?: string }>(node)
+    && typeof node.props.className === 'string'
+    && node.props.className.split(' ').includes('ct-debug-row')
+}
 
 /**
  * 调试页面板外壳：标题 + 右侧一行元信息 + 内容。
@@ -17,6 +31,15 @@ export function DebugPanel({
   children: ReactNode
 }) {
   const titleId = useId()
+  const rows = flatten(children)
+  const content: ReactNode[] = []
+  rows.forEach((row, index) => {
+    if (index > 0 && isDebugRow(rows[index - 1]) && isDebugRow(row)) {
+      content.push(<Separator key={`separator-${index}`} elementType="hr" isDecorative />)
+    }
+    content.push(<Fragment key={`row-${index}`}>{row}</Fragment>)
+  })
+
   return (
     <Card<'section'> render={(props) => <section {...props} />} className="ct-debug-panel" aria-labelledby={titleId}>
       <header className="ct-debug-panel-head">
@@ -25,7 +48,7 @@ export function DebugPanel({
         </h2>
         {meta ? <div className="ct-debug-panel-meta">{meta}</div> : null}
       </header>
-      {children}
+      {content}
     </Card>
   )
 }

@@ -1,8 +1,10 @@
 # macOS 无辅助功能权限时，用系统空闲秒数兜底忙闲
 
+> **2026-11-26 更新**：活跃判定已全面改为系统 idle（Windows `GetLastInputInfo` / macOS `CGEventSourceSecondsSinceLastEventType`），不再需要辅助功能权限，也不再启动旧 fallback。本文保留为历史原因与迁移记录。
+
 久坐判定读的是每分钟 `ActivityState.count >= 3`（或媒体活跃）。macOS 上完整键鼠采样走 `device_query`，**必须**辅助功能权限。权限没了，count 恒 0，整天被判休息。
 
-## 现行行为
+## 旧版行为（已移除）
 
 启动时 `lib.rs` 查 `application_is_trusted()`：
 

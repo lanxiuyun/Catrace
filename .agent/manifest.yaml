@@ -6,6 +6,7 @@ features:
       - .agent/features/plugin-center/外部插件设置页统一用HeroUI组件.md
       - .agent/features/plugin-center/插件详情内容区外壳收归宿主-plugin-detail-面板只出业务.md
       - .agent/features/plugin-center/plugin-activity-getRecords-历史分钟记录.md
+      - .agent/features/plugin-center/plugin-activity-observe-来源上报.md
       - .agent/features/plugin-center/Node运行环境与便携安装接口.md
       - .agent/features/plugin-center/sidecar启停与目录刷新边界.md
       - .agent/features/plugin-center/插件异常标签如何判定和保持不拦截.md
@@ -77,6 +78,7 @@ features:
       - .agent/features/toast-window/README.md
       - .agent/features/toast-window/dedicated-card-renders-own-body-generic-template-must-exclude-it.md
       - .agent/features/toast-window/toast-卡片紧凑尺寸规范-和阴影防裁剪出血方案.md
+      - .agent/features/toast-window/全屏游戏时推迟Toast退出后补投.md
       - .agent/features/toast-window/连点测试与-bus-dedupe-限流策略-以及无限制堆叠待做.md
       - .agent/features/toast-window/外部插件toast卡热更新-generation缓存与reload顺序.md
       - .agent/features/toast-window/toast自动隐藏进度条-CSS动画与hover暂停必须同源.md
@@ -124,6 +126,13 @@ features:
       - water-reminder
       - reminder
       - input-monitoring
+  mobile-companion:
+    docs:
+      - .agent/features/mobile-companion/README.md
+    related:
+      - plugin-center
+      - toast-window
+      - reminder
   media-audio:
     docs:
       - .agent/features/media-audio/README.md
@@ -150,7 +159,6 @@ features:
     docs:
       - .agent/features/input-monitoring/README.md
       - .agent/features/input-monitoring/macos-无辅助功能权限时用系统空闲秒数兜底忙闲.md
-      - .agent/features/input-monitoring/待做-mac包要用Apple-Developer-ID签名才能更新后保留辅助功能授权.md
     related:
       - platform-input
       - desktop-event-os

@@ -3,24 +3,13 @@ description: "🛠️ 发现问题？请在这里告诉我们！ / Found a probl
 title: "[🐛问题 / Bug]: "
 labels: ["bug"]
 body:
-  - type: input
-    id: "expectation"
-    attributes:
-      label: "✨ 你期望发生什么"
-      description: |-
-        What You Expected<br><br>
-        软件本应如何工作？请描述你期望发生的情况。<br>
-        How should the software work? Describe what you expected to happen.
-    validations:
-      required: false
-
   - type: textarea
     id: "describe-the-bug"
     attributes:
-      label: "❓ 实际发生了什么"
+      label: "❓ BUG描述"
       description: |-
         What Actually Happened<br><br>
-        出现了什么问题？请告诉我们你看到的情况，细节越多越好。有截图或短视频请直接拖到本页。<br>
+        出现了什么问题？请描述你看到的情况，细节越多越好。有截图或短视频请直接拖到本页。<br>
         Oops! Something went wrong? Please tell us what you saw — the more details, the better. Drag screenshots or a short clip onto this page.
     validations:
       required: true
@@ -52,9 +41,9 @@ body:
       label: "🔢 应用版本号"
       description: |-
         App Version<br><br>
-        在设置页「软件版本」一栏查看，例如 26.9.24。<br>
-        Find it in Settings → Software version, e.g. 26.9.24.
-      placeholder: "26.9.24"
+        在设置页「软件版本」一栏查看，点版本号旁的复制按钮即可复制。<br>
+        Find it in Settings → Software version; click the copy button next to the version.
+      placeholder: "26.12.1"
     validations:
       required: true
 

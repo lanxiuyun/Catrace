@@ -5,10 +5,9 @@
 | 线程 | 频率 | 写入 |
 |------|------|------|
 | Foreground | 1Hz | 分钟桶进程名频次（锁外 `get_active_window`） |
-| Keyboard | callback | `key_count`；可选序列；**另** 2s debounce → `ActivityState.count` |
-| Mouse | 1Hz | 欧氏位移 → 分钟总量 + `mouse_seconds[60]`；**另** 2s 移动门闩 → legacy count |
+| System idle | 2s | Windows/macOS/Linux X11/GNOME；命中一次 → `ActivityState.active_seconds += 2`；分钟 `>=15` 秒算活跃 |
 
-macOS：前台可不依赖辅助功能。键鼠完整采样仍走 accessibility；未授权时用免权限空闲秒数 + 光标位移兜底喂 `ActivityState.count`（久坐判定照常，按键次数为 0）。见 [[input-monitoring]]。
+Windows 用 `GetLastInputInfo`，macOS 用 `CGEventSourceSecondsSinceLastEventType`，Linux 用 X11 / GNOME Wayland idle；都不需要读取按键内容。macOS 活跃判定也不再依赖辅助功能。见 [[input-monitoring]]。
 
 ## 分钟时间约定
 
@@ -29,29 +28,33 @@ collector_version
 
 - 独立表，不污染 `records` 提醒查询
 - signal 写失败只 log，不挡活跃记录与提醒
+- `key_*` / `mouse_*` 列保留兼容旧库；当前不再写入，也没有对应 UI
+
+## 表 `activity_sources`
+
+```
+timestamp INTEGER
+source TEXT
+active INTEGER
+observed_at INTEGER
+PRIMARY KEY (timestamp, source)
+```
+
+- 分钟 × 来源的捕获事实；有行 = 该来源这一分钟有数据，没有行 = 没捕获到。
+- `active=1` 是正向活跃证据，`active=0` 是捕获到了但没有正向证据。
+- 内置来源：`input`、`media`、`screen`；全屏休息写 `host.fullscreen` gate；插件写 `plugin.<插件 id>.<来源>`。
+- `records.is_active` 由来源表融合；插件不能直接写这个最终结果。
+- 迟到来源只重算历史 `records.is_active`，不重放提醒。原始摄像头帧、压力值、按键内容都不进这张表。
 
 ## 鼠标
 
-- **不存**坐标、不存轨迹点
-- 每秒距离；`null`=漏采，`0`=静止
-- 启动首点 / 间隔 >~5s：重置基线，不写虚假大跳
-
-## 按键序列（高敏感）
-
-| 项 | 策略 |
-|----|------|
-| 默认 | **关**；Rust 运行时默认 false |
-| 开启 | 设置页二次确认；plugin-store `signal_key_sequence_enabled` |
-| 内容 | 逻辑键名流（`KeyA`/`Enter`…），非 Unicode 打字还原；不关联前台 app |
-| 保留 | 默认 24h；可 1h/24h/7d；超时清 `key_sequence_json`，可留 `key_count` |
-| 禁止 | 不上 report；不进 Event bus；日志不 dump 明文序列 |
-
-设置：`SignalSettingsCard` + `set_signal_key_sequence_*` / `purge_key_sequences`。
+- 当前不再采集鼠标坐标或位移；`signal_minutes.mouse_*` 只保留历史字段。
+- 不存坐标、不存轨迹点。
 
 ## 与旧 input-monitoring 关系
 
 - 原 `lib.rs` 内嵌采样已下沉 `signal.rs`
-- [[input-monitoring]] 文档描述的「2s 去重活跃计数」语义 **保留**，供休息判定
-- 扩展指标一律进 `signal_minutes`，不要塞进 `records` JSON 大杂烩
+- 活跃判定使用 2 秒 idle 采样累计的 `active_seconds`，分钟达到 15 秒即活跃；久坐策略仍由 rest 插件消费最终分钟结果
+- 当前 `signal_minutes` 只记录前台进程与采样次数；不要塞进 `records` JSON 大杂烩
 
 相关：[[database]] · [[input-monitoring]]

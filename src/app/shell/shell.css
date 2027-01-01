@@ -87,12 +87,19 @@
   color: var(--ct-text);
 }
 
-/* 选中态：浅色 #eaeaea / 深色 #2d2d2d 胶囊，图标点系统蓝。
+/* 选中态：白色胶囊 + 轻投影，和灰色侧栏拉开层次；深色主题落成深色浮层。
    强调色仍然只给图标，文字保持中性，整栏不至于花。 */
 .ct-sidebar-item.is-active {
   background: var(--ct-nav-active);
   color: var(--ct-text);
   font-weight: 600;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 1px 5px rgba(0, 0, 0, 0.04);
+}
+
+[data-theme='dark'] .ct-sidebar-item.is-active {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
 .ct-sidebar-item.is-active svg {

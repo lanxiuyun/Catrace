@@ -16,9 +16,11 @@ import { PageScroll } from '../components/PageScroll'
 import { RadixPage } from '../components/RadixPage'
 import { AudioPanel } from './debug/AudioPanel'
 import { EventSdkCard } from './debug/EventSdkCard'
+import { MobileToastPreview } from './debug/MobileToastPreview'
 import { SignalPanel } from './debug/SignalPanel'
 import { SpecialDayPreview } from './debug/SpecialDayPreview'
 import { StatusOverview } from './debug/StatusOverview'
+import { ToastBatchPreview } from './debug/ToastBatchPreview'
 import './debug.css'
 
 const POLL_INTERVAL_MS = 2000
@@ -136,7 +138,13 @@ export function Debug() {
 
           <EventSdkCard />
 
-          {import.meta.env.DEV && <SpecialDayPreview />}
+          {import.meta.env.DEV && (
+            <>
+              <ToastBatchPreview />
+              <MobileToastPreview />
+              <SpecialDayPreview />
+            </>
+          )}
         </div>
       </RadixPage>
     </PageScroll>

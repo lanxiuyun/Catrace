@@ -22,7 +22,7 @@ controller 与局部 zustand store 管数据变更，React 订阅快照渲染。
 - resolved 的 superseded 不卸卡，等待后续 active；普通结束移除；sticky 插件 action 在非 `end`／`dismiss` 时留卡供 roundtrip。
 - 自动隐藏遵循 sticky 与 payload 时长，hover 暂停剩余时间；进度条和关闭定时器必须同源。宿主没有卡片数量上限。
 - 内容组件只处理标题、正文、动作与自身布局。容器的 `CardContent` 分支互斥，避免专用卡和通用卡重复输出内容，见[组件边界](dedicated-card-renders-own-body-generic-template-must-exclude-it.md)。
-- 内置 kind 为 rest、update、rest-timer、sdk、special、notification；其它功能通过已启用外部插件 Card 展示。插件组件故障降级通用卡，不拖垮 Toast 栈。
+- 内置 kind 为 rest、update、rest-timer、sdk、special、notification、mobile；其它功能通过已启用外部插件 Card 展示。插件组件故障降级通用卡，不拖垮 Toast 栈。
 - rest-timer 使用 Bus upsert，保留同一事件与卡片身份，见[休息计时](rest-timer-收敛到-event-bus-的-upsert-路径.md)。
 
 ## 尺寸与滚动
@@ -33,6 +33,7 @@ controller 与局部 zustand store 管数据变更，React 订阅快照渲染。
 - `.toast-root` 用 `height: 100vh` 定高，栈内部滚动；父高 auto 会让百分比 max-height 失效。
 - 新卡只有在栈本来贴底时才跟随滚到底，不能打断用户翻旧卡；单卡保留顶部阴影空间。
 - 普通模式复用隐藏窗口；轻量模式仅在最后一张卡移除后销毁，下一次通过 Bus 水合恢复。
+- 独占全屏游戏期间不创建/保留 Toast 窗，事件留在 Bus active，退出全屏后重建窗口并水合补投；无边框全屏（游戏/F11 浏览器，含返回 `QUNS_BUSY` 但未改显示模式的情况）照常显示，见[全屏游戏推迟与补投](全屏游戏时推迟Toast退出后补投.md)。
 
 详细尺寸见[原生小窗与测量](toast小窗化实现-右下角定位-内容尺寸上报-与去穿透.md)和[阴影出血](toast-卡片紧凑尺寸规范-和阴影防裁剪出血方案.md)。
 

@@ -49,6 +49,8 @@ if (!(item.totalMs > 0)) item.totalMs = item.remainingMs
 宿主经 `PluginHostCard` 可传 `isHovered` / `remainingMs` / `totalMs`。  
 **进度展示优先只依赖 `isHovered` + CSS 变量**；remaining/total 给需要数值的场景，不要单独驱动第二套时钟。
 
+外部插件也可直接复用宿主关闭键：`globalThis.__CATRACE_TOAST_UI__.ToastCloseButton`（由 `pluginRuntime.ts` 注入），props 为 `onClose / countdown / isHovered / countdownKey`。`countdown={!event.sticky}`、`countdownKey={`${event.id}-${event.revision}`}`；圆环动画同样读取外壳上的 `--toast-auto-hide-ms`，hover 由 `isHovered` 写 `data-paused` 暂停，与宿主同一套计时器。
+
 ## 相关
 
 - [[bt-music]] 紧凑卡
