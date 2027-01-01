@@ -358,6 +358,18 @@
   min-width: 0;
 }
 
+.ct-mobile-toast-card .bubble-name {
+  font-size: 0.6875rem;
+  color: var(--ct-text-subtle);
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 0 0.125rem;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ct-mobile-toast-card .bubble-copy {
   flex-shrink: 0;
   opacity: 0;

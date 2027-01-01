@@ -70,6 +70,8 @@ pub type ActiveFn = Arc<dyn Fn() -> bool + Send + Sync>;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ChatMessage {
     pub id: String,
+    #[serde(default)]
+    pub speaker: String,
     pub text: String,
     pub at: i64,
 }
@@ -796,8 +798,8 @@ fn is_chat_app(app_name: &str, package_name: &str, chat_apps: &[String]) -> bool
 }
 
 /// QQ (and some other chat apps) append the unread count to the conversation
-/// title, e.g. `AA小蓝(2条新消息)`. Strip that suffix so every message maps to
-/// the same chat thread.
+/// title, e.g. `AA小蓝(2条新消息)` or `群名(3)`. Strip that suffix so every
+/// message maps to the same chat thread.
 fn is_unread_count_suffix(inner: &str) -> bool {
     let inner = inner.trim();
     let digits_len = inner.chars().take_while(|c| c.is_ascii_digit()).count();
@@ -805,14 +807,15 @@ fn is_unread_count_suffix(inner: &str) -> bool {
         return false;
     }
     let rest = inner[digits_len..].trim();
-    matches!(
-        rest,
-        "条新消息" | "条消息" | "条未读" | "条未读消息" | "条新通知" | "条新信息"
-    )
+    rest.is_empty()
+        || matches!(
+            rest,
+            "条" | "条新消息" | "条消息" | "条未读" | "条未读消息" | "条新通知" | "条新信息"
+        )
 }
 
-fn normalize_chat_title(title: &str) -> String {
-    let trimmed = title.trim();
+fn strip_parenthesized_title_noise(input: &str) -> Option<String> {
+    let trimmed = input.trim();
     for (open, close) in [('(', ')'), ('（', '）')] {
         if let Some(rest) = trimmed.strip_suffix(close) {
             if let Some(index) = rest.rfind(open) {
@@ -820,13 +823,168 @@ fn normalize_chat_title(title: &str) -> String {
                 if is_unread_count_suffix(inner) {
                     let base = rest[..index].trim();
                     if !base.is_empty() {
-                        return base.to_string();
+                        return Some(base.to_string());
                     }
                 }
             }
         }
     }
-    trimmed.to_string()
+    for open in ['(', '（'] {
+        if let Some(index) = trimmed.rfind(open) {
+            let inner = &trimmed[index + open.len_utf8()..];
+            if !inner.contains(')') && !inner.contains('）') && is_unread_count_suffix(inner) {
+                let base = trimmed[..index].trim();
+                if !base.is_empty() {
+                    return Some(base.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn normalize_chat_title(title: &str) -> String {
+    let mut value = title.trim().to_string();
+    loop {
+        let before = value.clone();
+        if let Some(base) = strip_parenthesized_title_noise(&value) {
+            value = base;
+        }
+        let trimmed = value
+            .trim_end_matches(|c: char| matches!(c, '.' | '…' | '。'))
+            .trim();
+        value = trimmed.to_string();
+        if value == before {
+            break;
+        }
+    }
+    if value.is_empty() {
+        title.trim().to_string()
+    } else {
+        value
+    }
+}
+
+/// WeChat/QQ prepend noise tags such as `[2条]` or `[有人@我]` to the chat
+/// body. Strip them before splitting the speaker name from the message text.
+fn is_chat_noise_tag(inner: &str) -> bool {
+    let inner = inner.trim();
+    if inner.is_empty() {
+        return false;
+    }
+    let digits_len = inner.chars().take_while(|c| c.is_ascii_digit()).count();
+    if digits_len > 0 && inner[digits_len..].trim_start().starts_with('条') {
+        return true;
+    }
+    if inner.contains('@') {
+        return matches!(inner, "@我" | "@所有人")
+            || inner.contains("有人@")
+            || inner.contains("@了我")
+            || inner.contains("@了你")
+            || inner.contains("提到了你");
+    }
+    false
+}
+
+fn strip_chat_noise_prefixes(input: &str) -> String {
+    let mut value = input.trim();
+    loop {
+        let first = match value.chars().next() {
+            Some(first) => first,
+            None => break,
+        };
+        let close = match first {
+            '[' => ']',
+            '【' => '】',
+            _ => break,
+        };
+        let Some(close_index) = value.find(close) else {
+            break;
+        };
+        let inner = &value[first.len_utf8()..close_index];
+        if !is_chat_noise_tag(inner) {
+            break;
+        }
+        let rest = value[close_index + close.len_utf8()..].trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        value = rest;
+    }
+    value.trim().to_string()
+}
+
+fn looks_like_time_prefix(input: &str) -> bool {
+    let mut chars = input.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !first.is_ascii_digit() {
+        return false;
+    }
+    match chars.next() {
+        Some(c) if c == ':' || c == '：' => {}
+        Some(c) if c.is_ascii_digit() => match chars.next() {
+            Some(c) if c == ':' || c == '：' => {}
+            _ => return false,
+        },
+        _ => return false,
+    }
+    let mut rest = chars;
+    matches!(rest.next(), Some(c) if c.is_ascii_digit())
+        && matches!(rest.next(), Some(c) if c.is_ascii_digit())
+}
+
+fn split_chat_speaker(input: &str) -> (String, String) {
+    let raw = input.trim();
+    if raw.is_empty() {
+        return (String::new(), String::new());
+    }
+    if looks_like_time_prefix(raw) {
+        return (String::new(), raw.to_string());
+    }
+    let Some((index, colon)) = raw
+        .char_indices()
+        .find(|(_, ch)| *ch == ':' || *ch == '：')
+    else {
+        return (String::new(), raw.to_string());
+    };
+    let name = raw[..index].trim();
+    let text = raw[index + colon.len_utf8()..].trim();
+    if name.is_empty()
+        || text.is_empty()
+        || name.chars().count() > 24
+        || name.contains('\n')
+        || name.contains('\r')
+        || name.contains('[')
+        || name.contains(']')
+        || name.contains('【')
+        || name.contains('】')
+    {
+        return (String::new(), raw.to_string());
+    }
+    let lower = name.to_lowercase();
+    if lower.contains("http://") || lower.contains("https://") {
+        return (String::new(), raw.to_string());
+    }
+    (name.to_string(), text.to_string())
+}
+
+fn clean_chat_text(text: &str) -> String {
+    text.trim()
+        .trim_end_matches(|c: char| c == '。' || c.is_whitespace())
+        .trim()
+        .to_string()
+}
+
+fn normalize_chat_message(body: &str) -> (String, String) {
+    let cleaned = strip_chat_noise_prefixes(body);
+    let (speaker, text) = split_chat_speaker(&cleaned);
+    let text = clean_chat_text(&text);
+    if text.is_empty() {
+        return (String::new(), clean_chat_text(body));
+    }
+    (speaker, text)
 }
 
 fn is_blocked_notification(
@@ -1962,13 +2120,20 @@ impl BridgeInner {
 
                 let (toast, replyable, reply_target) = if is_chat {
                     let chat_title = normalize_chat_title(&title);
+                    let (speaker, chat_text) = normalize_chat_message(&body);
+                    let display_body = if speaker.is_empty() || speaker == chat_title {
+                        chat_text.clone()
+                    } else {
+                        format!("{speaker}: {chat_text}")
+                    };
                     let (thread_key, messages, total, has_more) = self.append_chat_message(
                         &device_id,
                         &package_name,
                         &app_name,
                         &chat_title,
                         &id,
-                        &body,
+                        &speaker,
+                        &chat_text,
                         posted_at,
                     );
                     let replyable = raw_replyable;
@@ -1979,7 +2144,7 @@ impl BridgeInner {
                         "package_name": package_name,
                         "app_name": app_name,
                         "title": chat_title,
-                        "body": body,
+                        "body": display_body,
                         "posted_at": posted_at,
                         "can_reply": can_reply,
                         "replyable": replyable,
@@ -2001,7 +2166,7 @@ impl BridgeInner {
                         event_type: "mobile.notification".into(),
                         kind: "mobile".into(),
                         title: chat_title,
-                        body: body.clone(),
+                        body: display_body.clone(),
                         level: EventLevel::Info,
                         sticky,
                         payload,
@@ -2247,6 +2412,7 @@ impl BridgeInner {
         app_name: &str,
         title: &str,
         id: &str,
+        speaker: &str,
         text: &str,
         at: i64,
     ) -> (String, Vec<ChatMessage>, usize, bool) {
@@ -2273,11 +2439,13 @@ impl BridgeInner {
                 id.trim().chars().take(80).collect()
             };
             if let Some(existing) = thread.messages.iter_mut().find(|msg| msg.id == message_id) {
+                existing.speaker = speaker.to_string();
                 existing.text = text.to_string();
                 existing.at = at;
             } else {
                 thread.messages.push(ChatMessage {
                     id: message_id,
+                    speaker: speaker.to_string(),
                     text: text.to_string(),
                     at,
                 });
@@ -4680,6 +4848,31 @@ mod tests {
         assert_eq!(texts, vec!["测试", "2", "3"]);
         assert_eq!(normalize_chat_title("普通标题"), "普通标题");
         assert_eq!(normalize_chat_title("AA小蓝(12条未读)"), "AA小蓝");
+    }
+
+    #[test]
+    fn chat_bodies_strip_noise_tags_and_split_speaker() {
+        assert_eq!(
+            normalize_chat_message("[2条]邵雯晴: 元旦快乐"),
+            ("邵雯晴".to_string(), "元旦快乐".to_string())
+        );
+        assert_eq!(
+            normalize_chat_message("[有人@我]咸鱼: @听七友 [图片]"),
+            ("咸鱼".to_string(), "@听七友 [图片]".to_string())
+        );
+        assert_eq!(
+            normalize_chat_message("咸鱼：你好。"),
+            ("咸鱼".to_string(), "你好".to_string())
+        );
+        assert_eq!(
+            normalize_chat_message("12:30 开会"),
+            (String::new(), "12:30 开会".to_string())
+        );
+        assert_eq!(
+            normalize_chat_title("DSH Desktop 交流群(3条未读)"),
+            "DSH Desktop 交流群"
+        );
+        assert_eq!(normalize_chat_title("AA小蓝(12)"), "AA小蓝");
     }
 
     #[test]

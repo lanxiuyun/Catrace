@@ -46,6 +46,7 @@ interface MobilePayload {
 
 interface MobileMessage {
   id: string
+  speaker: string
   text: string
   at: number
 }
@@ -64,10 +65,11 @@ function parseMessages(raw: unknown): MobileMessage[] {
     if (!item || typeof item !== 'object') continue
     const record = item as Record<string, unknown>
     const id = typeof record.id === 'string' ? record.id.trim() : ''
+    const speaker = typeof record.speaker === 'string' ? record.speaker.trim() : ''
     const text = typeof record.text === 'string' ? record.text.trim() : ''
     const at = typeof record.at === 'number' && Number.isFinite(record.at) ? record.at : 0
     if (!id || !text) continue
-    out.push({ id, text, at })
+    out.push({ id, speaker, text, at })
   }
   return out
 }
@@ -91,7 +93,9 @@ function mergeLiveMessages(previous: MobileMessage[], incoming: MobileMessage[])
   const byId = new Map(previous.map((msg) => [msg.id, msg]))
   for (const msg of incoming) {
     const existing = byId.get(msg.id)
-    if (existing && existing.text === msg.text && existing.at === msg.at) continue
+    if (existing && existing.text === msg.text && existing.speaker === msg.speaker && existing.at === msg.at) {
+      continue
+    }
     byId.set(msg.id, msg)
     changed = true
   }
@@ -508,8 +512,14 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
       }
     }
     const copied = copiedBubbleId === message.id
+    const showSpeaker = !!message.speaker
+      && message.speaker !== sender
+      && (!previous || previous.speaker !== message.speaker)
     threadItems.push(
       <div key={message.id} className="bubble-row">
+        {showSpeaker && (
+          <div className="bubble-name" title={message.speaker}>{message.speaker}</div>
+        )}
         <div className="bubble-wrap">
           <div className="bubble">{message.text}</div>
           <button

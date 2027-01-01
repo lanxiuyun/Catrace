@@ -493,6 +493,7 @@ export interface MobileBridgeStatus {
 
 export interface MobileChatMessage {
   id: string
+  speaker: string
   text: string
   at: number
 }
