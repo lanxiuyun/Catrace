@@ -39,7 +39,6 @@ interface MobilePayload {
   has_more?: boolean
   posted_at?: number
   deferred?: boolean
-  test?: boolean
   icon_data_url?: string
   app_icon_data_url?: string
 }
@@ -267,7 +266,6 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
   const isChat = !failed && noticeKind === 'chat'
   const threadKey = String(payload.thread_key || '').trim()
   const latestMessages = parseMessages(payload.messages)
-  const isTest = payload.test === true
   const canBlockApp = !failed && !!(rawAppName || packageName)
   const canBlockTitle = !failed && !!sender
   const postedAt = typeof payload.posted_at === 'number' && payload.posted_at > 0
@@ -465,10 +463,6 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
 
   const runBlock = async (kind: BlockKind) => {
     if (blocking) return
-    if (isTest) {
-      onCloseRef.current?.()
-      return
-    }
     setBlocking(kind)
     setActionError('')
     try {
@@ -731,7 +725,7 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
           <div />
         )}
         <div className="foot-right">
-          {!failed && !isTest && (canBlockApp || canBlockTitle) && (
+          {!failed && (canBlockApp || canBlockTitle) && (
             <div className="foot-actions">
               {canBlockApp && blockButton('app', t('mobile.card.blockApp'), t('mobile.card.confirmBlockApp'))}
               {canBlockTitle && blockButton('title', t('mobile.card.blockTitle'), t('mobile.card.confirmBlockTitle'))}

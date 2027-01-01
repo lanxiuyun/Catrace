@@ -6,6 +6,9 @@ import { useT } from '../../i18n'
 
 const PREVIEW_DURATION_MS = 10000
 const PREVIEW_BODY = '您有一张 20 元无门槛优惠券即将到期，点击查看详情。'
+const PREVIEW_APP_NAME = 'Catrace 演示应用'
+const PREVIEW_PACKAGE = 'com.catrace.preview.demo'
+const PREVIEW_TITLE = 'Catrace 演示通知'
 const VARIANTS: { style: MobileToastProgressStyle; labelKey: string }[] = [
   { style: 'edge', labelKey: 'debug.mobileToastPreview.edge' },
   { style: 'ring', labelKey: 'debug.mobileToastPreview.ring' },
@@ -21,21 +24,20 @@ function createPreviewEvent(): BusEvent {
     kind: 'mobile',
     display_mode: 'toast',
     level: 'info',
-    title: '京东',
+    title: PREVIEW_TITLE,
     body: PREVIEW_BODY,
     actions: [],
     sticky: false,
     payload: {
       device_id: 'preview-device',
       device_name: '预览手机',
-      package_name: 'com.jingdong.app.mall',
-      app_name: '京东',
-      title: '京东',
+      package_name: PREVIEW_PACKAGE,
+      app_name: PREVIEW_APP_NAME,
+      title: PREVIEW_TITLE,
       body: PREVIEW_BODY,
       notice_kind: 'normal',
       replyable: false,
       can_reply: false,
-      test: true,
       posted_at: now,
       auto_hide_ms: PREVIEW_DURATION_MS,
     },

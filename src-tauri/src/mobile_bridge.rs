@@ -2996,7 +2996,7 @@ impl BridgeInner {
             .map(|c| c.card_duration_sec)
             .unwrap_or(DEFAULT_CARD_DURATION_SEC);
         let (sticky, auto_hide_ms) = card_timing(false, duration_sec);
-        let title = "测试通知";
+        let title = "Catrace 测试通知";
         let body = "Catrace Link 已就绪：手机上的通知会这样弹到电脑上。";
         let toast = OutgoingToast {
             event_type: "mobile.notification".into(),
@@ -3006,17 +3006,15 @@ impl BridgeInner {
             level: EventLevel::Info,
             sticky,
             payload: json!({
-                "mode": "test",
                 "notice_kind": "normal",
                 "device_id": "test-device",
                 "device_name": "测试手机",
-                "package_name": "com.android.mms",
-                "app_name": "信息",
+                "package_name": "com.catrace.preview.demo",
+                "app_name": "Catrace 演示应用",
                 "title": title,
                 "body": body,
                 "can_reply": false,
                 "replyable": false,
-                "test": true,
                 "posted_at": now_ms(),
                 "card_duration_sec": duration_sec,
                 "auto_hide_ms": auto_hide_ms,
@@ -3035,7 +3033,7 @@ impl BridgeInner {
             .map(|c| c.card_duration_sec)
             .unwrap_or(DEFAULT_CARD_DURATION_SEC);
         let (sticky, auto_hide_ms) = card_timing(false, duration_sec);
-        let title = "短信";
+        let title = "Catrace 验证码演示";
         let body = "【示例应用】验证码：123456，有效期 5 分钟，如非本人操作，请忽略。";
         let otp = extract_otp(title, body).ok_or_else(|| "测试验证码解析失败".to_string())?;
         let toast = OutgoingToast {
@@ -3049,8 +3047,8 @@ impl BridgeInner {
                 "notice_kind": "otp",
                 "device_id": "test-device",
                 "device_name": "测试手机",
-                "package_name": "com.android.mms",
-                "app_name": "短信",
+                "package_name": "com.catrace.preview.demo",
+                "app_name": "Catrace 演示应用",
                 "title": title,
                 "body": body,
                 "reply_key": "",
@@ -4245,7 +4243,6 @@ mod tests {
         bridge.inner.send_test().unwrap();
         let test_toast = bridge.published.lock().unwrap().last().cloned().unwrap();
         assert_eq!(test_toast.event_type, "mobile.notification");
-        assert_eq!(test_toast.payload["test"], true);
         assert!(test_toast.payload["posted_at"].as_i64().unwrap() > 0);
         assert!(!test_toast.sticky);
 
@@ -4488,7 +4485,6 @@ mod tests {
         let toast = bridge.published.lock().unwrap().last().cloned().unwrap();
         assert_eq!(toast.payload["notice_kind"], "otp");
         assert_eq!(toast.payload["otp"], "123456");
-        assert!(toast.payload.get("test").is_none());
     }
 
     #[test]
