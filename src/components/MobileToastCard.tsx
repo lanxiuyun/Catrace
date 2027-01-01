@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Toast, ToastQueue } from '@heroui/react'
+import { Button, Toast, ToastQueue } from '@heroui/react'
 import { UNSAFE_PortalProvider } from 'react-aria'
 import {
   blockMobileApp,
@@ -574,12 +574,13 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
   const headerAppName = failed ? t('mobile.card.companionName') : (rawAppName || packageName || appName)
 
   const blockButton = (kind: BlockKind, label: string, confirmLabel: string) => (
-    <button
+    <Button
       key={kind}
       type="button"
+      size="sm"
+      variant={armed === kind ? 'danger' : 'ghost'}
       className={`block-btn${armed === kind ? ' is-armed' : ''}`}
-      title={confirmLabel}
-      disabled={blocking !== null}
+      isDisabled={blocking !== null}
       onClick={(click) => {
         click.stopPropagation()
         handleBlockClick(kind)
@@ -587,7 +588,7 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
     >
       {IconBan()}
       {armed === kind ? confirmLabel : label}
-    </button>
+    </Button>
   )
 
   return (
