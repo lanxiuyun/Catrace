@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertDialog, Button, Chip, Input, Switch } from '@heroui/react'
+import { AlertDialog, Button, Chip, Input, Modal, Switch } from '@heroui/react'
+import { openUrl } from '@tauri-apps/plugin-opener'
+import qrcode from 'qrcode-generator'
 import {
   clearMobileChatHistory,
   discoverMobilePhones,
@@ -20,6 +22,25 @@ import { showToast } from '../../ui/toast'
 const MIN_PORT = 1024
 const MAX_PORT = 65535
 const MAX_CARD_DURATION = 600
+const LINK_ANDROID_DOWNLOAD_URL = 'https://github.com/lanxiuyun/catrace-mobile/releases/latest'
+
+function buildDownloadQr(url: string) {
+  const qr = qrcode(0, 'M')
+  qr.addData(url)
+  qr.make()
+  const modules = qr.getModuleCount()
+  const margin = 4
+  const size = modules + margin * 2
+  let path = ''
+  for (let row = 0; row < modules; row += 1) {
+    for (let col = 0; col < modules; col += 1) {
+      if (qr.isDark(row, col)) path += `M${col + margin} ${row + margin}h1v1h-1z`
+    }
+  }
+  return { path, size }
+}
+
+const LINK_DOWNLOAD_QR = buildDownloadQr(LINK_ANDROID_DOWNLOAD_URL)
 
 type ListField = 'blockedApps' | 'blockedTitles' | 'chatApps'
 
@@ -86,6 +107,7 @@ export function MobileSettings({
   const [showToken, setShowToken] = useState(false)
   const [rotateOpen, setRotateOpen] = useState(false)
   const [clearOpen, setClearOpen] = useState(false)
+  const [downloadOpen, setDownloadOpen] = useState(false)
   const [phones, setPhones] = useState<DiscoveredPhone[]>([])
   const [phoneScanning, setPhoneScanning] = useState(false)
   const [phoneScanDone, setPhoneScanDone] = useState(false)
@@ -346,6 +368,19 @@ export function MobileSettings({
   return (
     <div className="ct-mobile-settings">
       <SettingsCard title={t('plugins.mobile.deviceSection')}>
+        <SettingsCardRow
+          title={t('plugins.mobile.downloadTitle')}
+          description={t('plugins.mobile.downloadDesc')}
+          control={
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setDownloadOpen(true)}
+            >
+              {t('plugins.mobile.downloadButton')}
+            </Button>
+          }
+        />
         <SettingsCardRow
           title={t('plugins.mobile.statusTitle')}
           description={
@@ -742,6 +777,56 @@ export function MobileSettings({
           }
         />
       </SettingsCard>
+
+      <Modal.Backdrop isOpen={downloadOpen} onOpenChange={setDownloadOpen}>
+        <Modal.Container size="sm">
+          <Modal.Dialog>
+            <Modal.CloseTrigger />
+            <Modal.Header>
+              <Modal.Heading>{t('plugins.mobile.downloadModalTitle')}</Modal.Heading>
+            </Modal.Header>
+            <Modal.Body>
+              <div className="ct-mobile-download">
+                <svg
+                  className="ct-mobile-qr"
+                  viewBox={`0 0 ${LINK_DOWNLOAD_QR.size} ${LINK_DOWNLOAD_QR.size}`}
+                  role="img"
+                  aria-label={t('plugins.mobile.downloadModalTitle')}
+                  shapeRendering="crispEdges"
+                >
+                  <rect width={LINK_DOWNLOAD_QR.size} height={LINK_DOWNLOAD_QR.size} fill="#fff" />
+                  <path d={LINK_DOWNLOAD_QR.path} fill="#111" />
+                </svg>
+                <div className="ct-mobile-download-copy">
+                  <p className="ct-mobile-download-lead">{t('plugins.mobile.downloadModalLead')}</p>
+                  <ol className="ct-mobile-download-steps">
+                    <li>{t('plugins.mobile.downloadStepScan')}</li>
+                    <li>{t('plugins.mobile.downloadStepInstall')}</li>
+                    <li>{t('plugins.mobile.downloadStepOpen')}</li>
+                  </ol>
+                  <p className="ct-mobile-download-note">{t('plugins.mobile.downloadModalNote')}</p>
+                  <code className="ct-mobile-download-url">{LINK_ANDROID_DOWNLOAD_URL}</code>
+                </div>
+              </div>
+            </Modal.Body>
+            <Modal.Footer>
+              <Button slot="close" variant="tertiary">
+                {t('plugins.mobile.cancel')}
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  void openUrl(LINK_ANDROID_DOWNLOAD_URL).catch((error) => {
+                    console.warn('[mobile-settings] open download url failed', error)
+                  })
+                }}
+              >
+                {t('plugins.mobile.downloadOpenBrowser')}
+              </Button>
+            </Modal.Footer>
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
 
       <AlertDialog.Backdrop isOpen={rotateOpen} onOpenChange={setRotateOpen}>
         <AlertDialog.Container>
