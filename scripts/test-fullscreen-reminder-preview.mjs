@@ -34,6 +34,10 @@ const HeroUI = {
     Backdrop: primitive, Container: primitive, Dialog: primitive, CloseTrigger: primitive,
     Header: primitive, Icon: primitive, Heading: primitive, Body: primitive, Footer: primitive,
   },
+  Modal: {
+    Backdrop: primitive, Container: primitive, Dialog: primitive, CloseTrigger: primitive,
+    Header: primitive, Heading: primitive, Body: primitive, Footer: primitive,
+  },
 }
 
 function hooks() {
@@ -83,6 +87,12 @@ function harness(locale = 'en-US', apiOverrides = {}) {
     '@tauri-apps/api/core': { invoke: unexpected, Channel: class {} },
     '@tauri-apps/plugin-updater': { Update: class {} },
     '@tauri-apps/api/webviewWindow': { getCurrentWebviewWindow: unexpected },
+    '@tauri-apps/plugin-opener': { openUrl: async () => {} },
+    'qrcode-generator': (() => {
+      const create = () => ({ addData() {}, make() {}, getModuleCount: () => 21, isDark: () => false })
+      create.default = create
+      return create
+    })(),
   }
   const messages = () => evaluate(`src/i18n/locales/${locale}.ts`).default
   const t = key => key.split('.').reduce((node, part) => node?.[part], messages()) ?? key

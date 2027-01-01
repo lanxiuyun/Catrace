@@ -26,10 +26,18 @@ const Radix = {
 
 // HeroUI v3 stand-ins for the cards. HeroUI's Select is a compound tree, so the stub keeps
 // the root component shape and exposes value/onChange directly for the tests.
+class ToastQueueStub {
+  constructor() { this.seq = 0 }
+  add() { return `notice-${++this.seq}` }
+  close() {}
+  destroy() {}
+}
 const HeroUI = {
-  Button: ({ variant, children, ...rest }) => React.createElement('button', { ...rest, className: `button button--${variant ?? 'primary'}` }, children),
+  Button: ({ variant, children, className, ...rest }) => React.createElement('button', { ...rest, className: ['button', `button--${variant ?? 'primary'}`, className].filter(Boolean).join(' ') }, children),
   Select: ({ value, onChange, isDisabled, className }) => React.createElement('div', { className, 'data-value': value, 'data-disabled': isDisabled, onChange }),
   ListBox: { Item: ({ children }) => React.createElement('div', null, children), ItemIndicator: () => null },
+  Toast: { Provider: ({ children }) => React.createElement(React.Fragment, null, children) },
+  ToastQueue: ToastQueueStub,
 }
 
 const sources = new Map()
@@ -164,6 +172,7 @@ function harness() {
       },
     },
     '@tauri-apps/plugin-opener': { openUrl: async url => { state.opened.push(url) } },
+    'react-aria': { UNSAFE_PortalProvider: ({ children }) => React.createElement(React.Fragment, null, children) },
     '../plugins/pluginRuntime': { ensurePluginRuntime() {} },
     '../plugins/pluginApi': { wrapPluginSource: (_id, source) => source },
     '@radix-ui/themes': Radix,
@@ -382,12 +391,14 @@ test('mobile OTP card shows the code with copy action and no reply form', async 
   copyButton.props.onClick({ stopPropagation() {} })
   await flush()
   assert.deepEqual(h.state.clipboard, ['654321'])
-  assert.match(renderToStaticMarkup(h.render('MobileToastCard', {
+  const afterCopy = renderToStaticMarkup(h.render('MobileToastCard', {
     event: {
       id: 'otp-1', kind: 'mobile', sticky: false, title: '95588', body: '您的验证码是 654321',
       payload: { app_name: '信息', title: '95588', notice_kind: 'otp', otp: '654321', replyable: false },
     },
-  })), /mobile\.card\.copied/)
+  }))
+  assert.match(afterCopy, /copy-btn/)
+  assert.doesNotMatch(afterCopy, /mobile\.card\.copied/)
   h.unmount('MobileToastCard')
 })
 
