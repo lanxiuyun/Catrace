@@ -85,6 +85,20 @@ function mergeMessages(...lists: MobileMessage[][]): MobileMessage[] {
   return merged.sort((a, b) => a.at - b.at)
 }
 
+/** Accumulate messages that arrive while the same toast card stays open. */
+function mergeLiveMessages(previous: MobileMessage[], incoming: MobileMessage[]): MobileMessage[] {
+  let changed = false
+  const byId = new Map(previous.map((msg) => [msg.id, msg]))
+  for (const msg of incoming) {
+    const existing = byId.get(msg.id)
+    if (existing && existing.text === msg.text && existing.at === msg.at) continue
+    byId.set(msg.id, msg)
+    changed = true
+  }
+  if (!changed) return previous
+  return Array.from(byId.values()).sort((a, b) => a.at - b.at)
+}
+
 function pad2(value: number): string {
   return String(value).padStart(2, '0')
 }
@@ -267,6 +281,8 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
   const [sent, setSent] = useState(false)
   const [error, setError] = useState('')
   const [older, setOlder] = useState<MobileMessage[]>([])
+  const [liveMessages, setLiveMessages] = useState<MobileMessage[]>(latestMessages)
+  const liveThreadKey = useRef(threadKey)
   const [olderHasMore, setOlderHasMore] = useState<boolean | null>(null)
   const [olderLoading, setOlderLoading] = useState(false)
   const [threadExpanded, setThreadExpanded] = useState(false)
@@ -286,10 +302,10 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
   const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const onCloseRef = useRef(onClose)
   const threadRef = useRef<HTMLDivElement | null>(null)
-  const prependRef = useRef(false)
+  const pendingAnchor = useRef<{ previousHeight: number; previousTop: number } | null>(null)
   onCloseRef.current = onClose
 
-  const messages = isChat ? mergeMessages(latestMessages, older) : []
+  const messages = isChat ? mergeMessages(liveMessages, older) : []
   const hasMore = olderHasMore ?? (payload.has_more === true)
 
   const showNotice = () => {
@@ -327,11 +343,28 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
     setActionError('')
   }, [threadKey])
 
+  // A new message in the same thread upserts this card in place; keep the
+  // bubbles already shown during this card's lifetime and append the new one.
+  useEffect(() => {
+    const incoming = parseMessages(payload.messages)
+    if (liveThreadKey.current !== threadKey) {
+      liveThreadKey.current = threadKey
+      setLiveMessages(incoming)
+      return
+    }
+    if (!incoming.length) return
+    setLiveMessages((previous) => mergeLiveMessages(previous, incoming))
+  }, [event.id, event.revision, threadKey])
+
   useEffect(() => {
     const element = threadRef.current
     if (!element) return
-    if (prependRef.current) {
-      prependRef.current = false
+    if (pendingAnchor.current) {
+      const { previousHeight, previousTop } = pendingAnchor.current
+      pendingAnchor.current = null
+      element.scrollTop = previousHeight > 0
+        ? element.scrollHeight - previousHeight + previousTop
+        : Math.max(previousTop, 8)
       return
     }
     element.scrollTop = element.scrollHeight
@@ -411,7 +444,11 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
       const page = await getMobileThreadMessages(threadKey, messages[0].id, 20)
       if (!mounted.current) return
       if (page.messages.length) {
-        prependRef.current = true
+        const element = threadRef.current
+        pendingAnchor.current = {
+          previousHeight: element?.scrollHeight ?? 0,
+          previousTop: element?.scrollTop ?? 0,
+        }
         setOlder((previous) => mergeMessages(page.messages, previous))
       }
       setOlderHasMore(page.has_more)
@@ -621,6 +658,7 @@ export default function MobileToastCard({ event, isHovered, onClose, progressSty
                       aria-label={olderLoading ? t('mobile.card.loadingOlder') : t('mobile.card.loadOlder')}
                       onClick={(click) => {
                         click.stopPropagation()
+                        setThreadExpanded(true)
                         void loadOlder()
                       }}
                     >

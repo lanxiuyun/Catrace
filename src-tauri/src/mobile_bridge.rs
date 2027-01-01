@@ -25,6 +25,7 @@ const THREADS_SETTING_KEY: &str = "mobile_chat_threads";
 const MAX_CHAT_THREADS: usize = 50;
 const MAX_THREAD_MESSAGES: usize = 200;
 const THREAD_PAGE_SIZE: usize = 20;
+const CHAT_LIVE_MESSAGES: usize = 1;
 const MAX_SETTING_LIST: usize = 50;
 const DEFAULT_CARD_DURATION_SEC: u32 = 10;
 const MAX_CARD_DURATION_SEC: u32 = 600;
@@ -2305,7 +2306,7 @@ impl BridgeInner {
             return (key, Vec::new(), 0, false);
         };
         let total = thread.messages.len();
-        let start = total.saturating_sub(THREAD_PAGE_SIZE);
+        let start = total.saturating_sub(CHAT_LIVE_MESSAGES);
         let messages = thread.messages[start..].to_vec();
         (key, messages, total, start > 0)
     }
@@ -4460,8 +4461,9 @@ mod tests {
         assert_eq!(second.payload["thread_key"], key);
         assert_eq!(second.payload["thread_count"], 2);
         let messages = second.payload["messages"].as_array().unwrap();
-        assert_eq!(messages.len(), 2);
-        assert_eq!(messages[1]["text"], "晚上吃啥");
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["text"], "晚上吃啥");
+        assert_eq!(second.payload["has_more"], true);
 
         let page = bridge.inner.get_thread_messages(&key, "", 1);
         assert_eq!(page.messages.len(), 1);
@@ -4666,9 +4668,16 @@ mod tests {
         assert_eq!(last.payload["title"], "AA小蓝");
         assert_eq!(last.payload["thread_count"], 3);
         let messages = last.payload["messages"].as_array().unwrap();
-        assert_eq!(messages.len(), 3);
-        assert_eq!(messages[0]["text"], "测试");
-        assert_eq!(messages[2]["text"], "3");
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["text"], "3");
+        drop(published);
+        let history = bridge.inner.get_thread_messages(
+            "mobile:thread:dev-1:com.tencent.mobileqq:AA小蓝",
+            "",
+            10,
+        );
+        let texts: Vec<&str> = history.messages.iter().map(|msg| msg.text.as_str()).collect();
+        assert_eq!(texts, vec!["测试", "2", "3"]);
         assert_eq!(normalize_chat_title("普通标题"), "普通标题");
         assert_eq!(normalize_chat_title("AA小蓝(12条未读)"), "AA小蓝");
     }
