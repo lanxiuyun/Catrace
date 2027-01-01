@@ -7,7 +7,6 @@ import {
   removeMobileDevice,
   rotateMobileBridgeToken,
   sendMobilePairInvite,
-  sendMobileBridgeTest,
   updateMobileBridgeConfig,
   updateMobileNotificationSettings,
   type DiscoveredPhone,
@@ -294,20 +293,6 @@ export function MobileSettings({
     })()
   }
 
-  const sendTest = () => {
-    setBusy('test')
-    void (async () => {
-      try {
-        await sendMobileBridgeTest()
-        showToast(t('plugins.mobile.testSent'))
-      } catch (error) {
-        showToast(error instanceof Error ? error.message : String(error), 'error')
-      } finally {
-        setBusy('')
-      }
-    })()
-  }
-
   const removeDevice = async (deviceId: string) => {
     try {
       const next = await removeMobileDevice(deviceId)
@@ -492,20 +477,6 @@ export function MobileSettings({
                 <p className="ct-mobile-empty">{t('plugins.mobile.devicesEmpty')}</p>
               )}
             </div>
-          }
-        />
-        <SettingsCardRow
-          title={t('plugins.mobile.testTitle')}
-          description={t('plugins.mobile.testDesc')}
-          control={
-            <Button
-              size="sm"
-              variant="tertiary"
-              isDisabled={!enabled || !running || busy === 'test'}
-              onClick={sendTest}
-            >
-              {t('plugins.mobile.testButton')}
-            </Button>
           }
         />
       </SettingsCard>

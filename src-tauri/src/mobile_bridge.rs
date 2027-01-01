@@ -2989,43 +2989,6 @@ impl BridgeInner {
         Ok(())
     }
 
-    pub fn send_test(&self) -> Result<(), String> {
-        let duration_sec = self
-            .config
-            .read()
-            .map(|c| c.card_duration_sec)
-            .unwrap_or(DEFAULT_CARD_DURATION_SEC);
-        let (sticky, auto_hide_ms) = card_timing(false, duration_sec);
-        let title = "Catrace 测试通知";
-        let body = "Catrace Link 已就绪：手机上的通知会这样弹到电脑上。";
-        let toast = OutgoingToast {
-            event_type: "mobile.notification".into(),
-            kind: "mobile".into(),
-            title: title.into(),
-            body: body.into(),
-            level: EventLevel::Info,
-            sticky,
-            payload: json!({
-                "notice_kind": "normal",
-                "device_id": "test-device",
-                "device_name": "测试手机",
-                "package_name": "com.catrace.preview.demo",
-                "app_name": "Catrace 演示应用",
-                "title": title,
-                "body": body,
-                "can_reply": false,
-                "replyable": false,
-                "posted_at": now_ms(),
-                "card_duration_sec": duration_sec,
-                "auto_hide_ms": auto_hide_ms,
-            }),
-            dedupe_key: Some(format!("mobile:test:{}", now_ms())),
-        };
-        (self.publish)(toast)
-            .map(|_| ())
-            .map_err(|e| format!("发布测试通知失败：{e}"))
-    }
-
     pub fn send_test_otp(&self) -> Result<(), String> {
         let duration_sec = self
             .config
@@ -3547,11 +3510,6 @@ pub fn remove_mobile_device(
     device_id: String,
 ) -> Result<MobileBridgeStatus, String> {
     state.inner().remove_device(&device_id)
-}
-
-#[tauri::command]
-pub fn send_mobile_bridge_test(state: State<'_, Arc<BridgeInner>>) -> Result<(), String> {
-    state.send_test()
 }
 
 #[tauri::command]
@@ -4204,7 +4162,7 @@ mod tests {
     }
 
     #[test]
-    fn config_update_rotates_port_and_token_and_send_test_publishes() {
+    fn config_update_rotates_port_and_token() {
         let bridge = start_test_bridge_with(Some("pair-token"), Duration::from_secs(30), false);
         let old_port = bridge.port;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -4239,12 +4197,6 @@ mod tests {
         assert_eq!(status, 401);
         let (status, _) = get_request(new_port, "/v1/ping", Some(&rotated.token));
         assert_eq!(status, 200);
-
-        bridge.inner.send_test().unwrap();
-        let test_toast = bridge.published.lock().unwrap().last().cloned().unwrap();
-        assert_eq!(test_toast.event_type, "mobile.notification");
-        assert!(test_toast.payload["posted_at"].as_i64().unwrap() > 0);
-        assert!(!test_toast.sticky);
 
         // invalid port rejected
         assert!(bridge.inner.update_config(80, "x").is_err());

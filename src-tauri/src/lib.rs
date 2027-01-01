@@ -1377,7 +1377,6 @@ pub fn run() {
             mobile_bridge::get_mobile_thread_messages,
             mobile_bridge::remove_mobile_device,
             mobile_bridge::rotate_mobile_bridge_token,
-            mobile_bridge::send_mobile_bridge_test,
             mobile_bridge::send_mobile_bridge_otp_test,
             mobile_bridge::write_clipboard_text,
             mobile_bridge::reply_mobile_bridge,

@@ -562,10 +562,6 @@ export async function removeMobileDevice(deviceId: string): Promise<MobileBridge
   return invoke('remove_mobile_device', { deviceId })
 }
 
-export async function sendMobileBridgeTest(): Promise<void> {
-  return invoke('send_mobile_bridge_test')
-}
-
 export async function sendMobileBridgeOtpTest(): Promise<void> {
   return invoke('send_mobile_bridge_otp_test')
 }
