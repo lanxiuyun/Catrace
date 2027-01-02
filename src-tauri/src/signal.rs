@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use active_win_pos_rs::get_active_window;
 #[cfg(target_os = "linux")]
@@ -25,6 +25,16 @@ const UNKNOWN_APP: &str = "unknown";
 
 fn add_active_sample(current: u32) -> u32 {
     (current + IDLE_ACTIVE_SECONDS).min(ACTIVE_SECONDS_CAP)
+}
+
+fn apply_idle_sample(state: &mut ActivityState, idle_seconds: f64, sampled_at: Instant) {
+    state.idle_sampled = true;
+    if idle_seconds < IDLE_SAMPLE_INTERVAL.as_secs_f64() {
+        state.active_seconds = add_active_sample(state.active_seconds);
+        state.last_active_sample_at = Some(sampled_at);
+    } else {
+        state.last_active_sample_at = None;
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -392,11 +402,9 @@ pub fn start_activity_sampling(
             let Some(idle_seconds) = probe.idle_seconds() else {
                 continue;
             };
+            let sampled_at = Instant::now();
             let mut s = activity.lock().unwrap();
-            s.idle_sampled = true;
-            if idle_seconds < IDLE_SAMPLE_INTERVAL.as_secs_f64() {
-                s.active_seconds = add_active_sample(s.active_seconds);
-            }
+            apply_idle_sample(&mut s, idle_seconds, sampled_at);
         }
     });
 }
@@ -458,6 +466,21 @@ mod tests {
         assert_eq!(add_active_sample(0), 2);
         assert_eq!(add_active_sample(14), 16);
         assert_eq!(add_active_sample(60), 60);
+    }
+
+    #[test]
+    fn idle_sample_updates_recent_input_state() {
+        let now = Instant::now();
+        let mut state = ActivityState::default();
+
+        apply_idle_sample(&mut state, 0.5, now);
+        assert!(state.idle_sampled);
+        assert_eq!(state.active_seconds, 2);
+        assert_eq!(state.last_active_sample_at, Some(now));
+
+        apply_idle_sample(&mut state, 2.0, now);
+        assert_eq!(state.active_seconds, 2);
+        assert_eq!(state.last_active_sample_at, None);
     }
 
     #[test]

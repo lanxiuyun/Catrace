@@ -85,7 +85,7 @@ export default function ReminderPopup() {
     customVisible.current = show
     setShowCustomInput(show)
     try {
-      await setWindowActiveMode(WINDOW_LABEL, show)
+      await setWindowActiveMode(show)
       // Focus only after restoring native activation; the first input must reach the WebView.
       if (mounted.current && customVisible.current && show) inputRef.current?.focus()
     } catch (error) { console.error(error) }

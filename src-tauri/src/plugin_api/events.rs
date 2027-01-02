@@ -1,4 +1,5 @@
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
@@ -33,6 +34,20 @@ pub struct PluginApiActivitySnapshot {
     fullscreen_active: bool,
 }
 
+fn build_activity_snapshot(
+    active: bool,
+    state: &ActivityState,
+    fullscreen_active: bool,
+) -> PluginApiActivitySnapshot {
+    PluginApiActivitySnapshot {
+        active,
+        active_seconds: state.active_seconds,
+        count: state.active_seconds,
+        media_active: state.media_active_snapshot,
+        fullscreen_active,
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginActivityObservation {
@@ -51,8 +66,19 @@ pub(crate) fn record_plugin_activity_observation(
     at: i64,
     active: bool,
 ) -> Result<(), String> {
-    crate::activity::validate_plugin_source(source)?;
     let now = chrono::Local::now().timestamp();
+    record_plugin_activity_observation_at(db, plugin_id, source, at, active, now)
+}
+
+fn record_plugin_activity_observation_at(
+    db: &Db,
+    plugin_id: &str,
+    source: &str,
+    at: i64,
+    active: bool,
+    now: i64,
+) -> Result<(), String> {
+    crate::activity::validate_plugin_source(source)?;
     if at < now - OBSERVATION_MAX_AGE_SECS {
         return Err("activity observation is too old".into());
     }
@@ -185,20 +211,38 @@ pub fn plugin_api_get_activity(
         .get_activity_sources(crate::activity::current_record_timestamp())
         .unwrap_or_default();
     let state = activity.lock().map_err(|e| e.to_string())?;
-    let active = crate::activity::resolve_active_with_sources(
-        state.active_seconds > 0,
+    let fullscreen_gate = crate::activity::fullscreen_gate_applies(state.fullscreen_seconds);
+    let active = crate::activity::resolve_minute_active(
+        state.active_seconds,
         state.media_active_snapshot,
         state.screen.active(),
         &sources,
+        fullscreen_gate,
+    );
+    Ok(build_activity_snapshot(active, &state, fullscreen_active))
+}
+
+#[tauri::command]
+pub fn plugin_api_get_activity_now(
+    window: tauri::WebviewWindow,
+    plugins: State<'_, PluginManager>,
+    activity: State<'_, Arc<Mutex<ActivityState>>>,
+    plugin_id: String,
+) -> Result<PluginApiActivitySnapshot, String> {
+    require_plugin_api(&window, &plugins, &plugin_id)?;
+    let fullscreen_active = crate::window_manager::is_fullscreen_reminder_open(window.app_handle());
+    let state = activity.lock().map_err(|e| e.to_string())?;
+    let input_active = crate::activity::input_is_active_now(
+        state.last_active_sample_at,
+        Instant::now(),
+    );
+    let active = crate::activity::resolve_now_active(
+        input_active,
+        state.media_active_snapshot,
+        state.screen.active(),
         fullscreen_active,
     );
-    Ok(PluginApiActivitySnapshot {
-        active,
-        active_seconds: state.active_seconds,
-        count: state.active_seconds,
-        media_active: state.media_active_snapshot,
-        fullscreen_active,
-    })
+    Ok(build_activity_snapshot(active, &state, fullscreen_active))
 }
 
 /// Last end-ts of a continuous idle streak ≥ rest plugin `break_minutes` (today).
@@ -263,7 +307,21 @@ pub fn plugin_api_get_records(
 
 #[cfg(test)]
 mod tests {
-    use super::validate_records_range;
+    use super::{record_plugin_activity_observation_at, validate_records_range};
+    use crate::activity::{
+        record_timestamp_for_observation, resolve_from_sources, ActivitySource, SOURCE_INPUT,
+    };
+    use crate::db::Db;
+    use std::path::Path;
+
+    const NOW: i64 = 1_700_000_100;
+
+    fn source(name: &str, active: bool) -> ActivitySource {
+        ActivitySource {
+            source: name.into(),
+            active,
+        }
+    }
 
     #[test]
     fn records_range_rejects_empty_and_oversize() {
@@ -272,5 +330,123 @@ mod tests {
         assert!(validate_records_range(0, 31 * 24 * 60 * 60 + 1).is_err());
         assert!(validate_records_range(0, 31 * 24 * 60 * 60).is_ok());
         assert!(validate_records_range(1_700_000_000, 1_700_000_000 + 86_400).is_ok());
+    }
+
+    #[test]
+    fn stores_current_and_late_observations_in_their_minute_buckets() {
+        let db = Db::new(Path::new(":memory:")).unwrap();
+        let current_ts = record_timestamp_for_observation(NOW);
+        let late_at = NOW - 60;
+        let late_ts = record_timestamp_for_observation(late_at);
+
+        record_plugin_activity_observation_at(&db, "phone", "screen", NOW, true, NOW).unwrap();
+        record_plugin_activity_observation_at(&db, "phone", "lock", late_at, false, NOW).unwrap();
+
+        assert_eq!(
+            db.get_activity_sources(current_ts).unwrap(),
+            vec![source("plugin.phone.screen", true)]
+        );
+        assert_eq!(
+            db.get_activity_sources(late_ts).unwrap(),
+            vec![source("plugin.phone.lock", false)]
+        );
+    }
+
+    #[test]
+    fn enforces_observation_age_and_future_window() {
+        let db = Db::new(Path::new(":memory:")).unwrap();
+
+        record_plugin_activity_observation_at(&db, "phone", "old-ok", NOW - 180, true, NOW)
+            .unwrap();
+        let old = record_plugin_activity_observation_at(
+            &db,
+            "phone",
+            "old-bad",
+            NOW - 181,
+            true,
+            NOW,
+        )
+        .unwrap_err();
+        assert!(old.contains("too old"));
+
+        record_plugin_activity_observation_at(&db, "phone", "future-ok", NOW + 5, true, NOW)
+            .unwrap();
+        let future = record_plugin_activity_observation_at(
+            &db,
+            "phone",
+            "future-bad",
+            NOW + 6,
+            true,
+            NOW,
+        )
+        .unwrap_err();
+        assert!(future.contains("future"));
+    }
+
+    #[test]
+    fn rejects_invalid_plugin_sources() {
+        let db = Db::new(Path::new(":memory:")).unwrap();
+        for invalid in ["", "   ", "phone room", &"x".repeat(33)] {
+            let result = record_plugin_activity_observation_at(
+                &db, "phone", invalid, NOW, true, NOW,
+            );
+            assert!(
+                result.is_err(),
+                "source {invalid:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn current_minute_observation_does_not_create_record_before_settle() {
+        let db = Db::new(Path::new(":memory:")).unwrap();
+        let current_ts = record_timestamp_for_observation(NOW);
+
+        record_plugin_activity_observation_at(&db, "phone", "screen", NOW, true, NOW).unwrap();
+
+        assert_eq!(
+            db.get_activity_sources(current_ts).unwrap(),
+            vec![source("plugin.phone.screen", true)]
+        );
+        assert!(db.get_records_since(0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn late_observation_creates_missing_record_with_unknown_process() {
+        let db = Db::new(Path::new(":memory:")).unwrap();
+        // Db::get_app_stats filters by the local calendar day. Keep the injected
+        // clock fixed far in the future so this test does not depend on today's date.
+        let now = 4_102_444_800;
+        let late_at = now - 61;
+        let ts = record_timestamp_for_observation(late_at);
+
+        record_plugin_activity_observation_at(&db, "phone", "screen", late_at, true, now).unwrap();
+
+        assert_eq!(db.get_records_since(ts).unwrap(), vec![(ts, true)]);
+        assert_eq!(
+            db.get_app_stats().unwrap(),
+            vec![("unknown".to_string(), 1)]
+        );
+    }
+
+    #[test]
+    fn late_observation_recomputes_existing_record_from_fused_sources() {
+        let db = Db::new(Path::new(":memory:")).unwrap();
+        let ts = record_timestamp_for_observation(NOW - 61);
+        let late_at = ts - 1;
+
+        db.upsert_activity_source(ts, SOURCE_INPUT, false, ts)
+            .unwrap();
+        assert_eq!(
+            db.settle_record_from_sources(ts, "work.exe").unwrap(),
+            Some(false)
+        );
+
+        record_plugin_activity_observation_at(&db, "phone", "screen", late_at, true, NOW).unwrap();
+
+        let sources = db.get_activity_sources(ts).unwrap();
+        assert!(sources.contains(&source("plugin.phone.screen", true)));
+        assert!(resolve_from_sources(&sources));
+        assert_eq!(db.get_records_since(ts).unwrap(), vec![(ts, true)]);
     }
 }

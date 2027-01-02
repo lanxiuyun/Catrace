@@ -10,6 +10,7 @@ pub const SOURCE_SCREEN: &str = "screen";
 pub const SOURCE_FULLSCREEN: &str = "host.fullscreen";
 pub const MIN_ACTIVE_SECONDS: u32 = 15;
 pub const FULLSCREEN_GATE_MIN_SECONDS: u32 = 15;
+pub const NOW_INPUT_ACTIVE_WINDOW: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivitySource {
@@ -31,6 +32,11 @@ pub fn has_active_plugin_source(sources: &[ActivitySource]) -> bool {
 
 pub fn minute_is_active(active_seconds: u32) -> bool {
     active_seconds >= MIN_ACTIVE_SECONDS
+}
+
+pub fn input_is_active_now(last_active_sample_at: Option<Instant>, now: Instant) -> bool {
+    last_active_sample_at
+        .is_some_and(|sampled_at| now.saturating_duration_since(sampled_at) <= NOW_INPUT_ACTIVE_WINDOW)
 }
 
 pub fn fullscreen_gate_applies(fullscreen_seconds: u32) -> bool {
@@ -58,6 +64,34 @@ pub fn resolve_active_with_sources(
         return true;
     }
     screen.unwrap_or(input || media)
+}
+
+/// Minute API: local input needs the same 15-second threshold as settle.
+pub fn resolve_minute_active(
+    active_seconds: u32,
+    media: bool,
+    screen: Option<bool>,
+    sources: &[ActivitySource],
+    fullscreen: bool,
+) -> bool {
+    resolve_active_with_sources(
+        minute_is_active(active_seconds),
+        media,
+        screen,
+        sources,
+        fullscreen,
+    )
+}
+
+/// Current API: this computer is being used right now (minute-level plugin
+/// sources are intentionally excluded; use `resolve_minute_active` for them).
+pub fn resolve_now_active(
+    input_active_now: bool,
+    media: bool,
+    screen: Option<bool>,
+    fullscreen: bool,
+) -> bool {
+    resolve_active_with_sources(input_active_now, media, screen, &[], fullscreen)
 }
 
 /// Fuse a settled minute from its persisted source rows.
@@ -289,6 +323,45 @@ mod tests {
         assert!(!minute_is_active(14));
         assert!(minute_is_active(15));
         assert!(minute_is_active(16));
+    }
+
+    #[test]
+    fn now_input_is_active_only_while_the_last_sample_is_recent() {
+        let now = Instant::now();
+        assert!(!input_is_active_now(None, now));
+        assert!(input_is_active_now(Some(now), now));
+        assert!(input_is_active_now(
+            Some(now - Duration::from_secs(3)),
+            now
+        ));
+        assert!(!input_is_active_now(
+            Some(now - Duration::from_secs(3) - Duration::from_millis(1)),
+            now
+        ));
+    }
+
+    #[test]
+    fn minute_resolution_uses_fifteen_seconds_and_plugin_sources() {
+        assert!(!resolve_minute_active(14, false, None, &[], false));
+        assert!(resolve_minute_active(15, false, None, &[], false));
+        assert!(!resolve_minute_active(60, true, None, &[], true));
+
+        let plugin = vec![ActivitySource {
+            source: "plugin.phone".into(),
+            active: true,
+        }];
+        assert!(resolve_minute_active(0, false, None, &plugin, false));
+        assert!(!resolve_minute_active(15, false, None, &plugin, true));
+    }
+
+    #[test]
+    fn now_resolution_uses_immediate_signals_and_fullscreen_gate() {
+        assert!(!resolve_now_active(false, false, None, false));
+        assert!(resolve_now_active(true, false, None, false));
+        assert!(resolve_now_active(false, true, None, false));
+        assert!(resolve_now_active(false, false, Some(true), false));
+        assert!(!resolve_now_active(true, true, Some(false), false));
+        assert!(!resolve_now_active(true, true, Some(true), true));
     }
 
     #[test]

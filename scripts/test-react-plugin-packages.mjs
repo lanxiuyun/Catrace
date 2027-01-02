@@ -26,8 +26,8 @@ import ts from 'typescript'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const EXPECTED_IDS = [
-  'agent-notify', 'bt-music', 'dota2-typewriter', 'dsh-chat', 'github-notify',
-  'heatmap', 'linuxdo-notify', 'napcat-qq', 'notify-demo', 'pastedrop',
+  'agent-notify', 'bt-music', 'dsh-chat', 'github-notify',
+  'heatmap', 'napcat-qq', 'notify-demo', 'pastedrop',
   'pywechat-reply', 'sidecar-echo', 'smsforwarder-notify', 'timer', 'wecom-todo',
 ].sort()
 const sourceFlag = process.argv.find((arg) => arg.startsWith('--plugin-source='))
@@ -95,7 +95,7 @@ function memoryFacade(id) {
     config: { get: record('config.get', () => state.config), set: record('config.set', (next) => { state.config = { ...state.config, ...next } }) },
     storage: { get: record('storage.get', (key) => state.storage.get(key) ?? null), set: record('storage.set', (key, value) => state.storage.set(key, value)), remove: record('storage.remove', (key) => state.storage.delete(key)) },
     events: { publish: record('events.publish', { eventId: 'test-event' }), close: record('events.close') },
-    activity: { get: record('activity.get', { active: true, count: 1 }), getRecords: record('activity.getRecords', []), getLastRealRest: record('activity.getLastRealRest', null) },
+    activity: { get: record('activity.get', { active: true, count: 1 }), getMinute: record('activity.getMinute', { active: true, count: 1 }), getNow: record('activity.getNow', { active: true, count: 1 }), getRecords: record('activity.getRecords', []), getLastRealRest: record('activity.getLastRealRest', null) },
     audio: { play: record('audio.play', 'test-playback'), stop: record('audio.stop'), pause: record('audio.pause'), resume: record('audio.resume'), setVolume: record('audio.setVolume'), isPlaying: record('audio.isPlaying', false) },
     path: { get: record('path.get', '/memory/test'), getPluginDir: record('path.getPluginDir', `/memory/plugins/${id}`) },
     dialog: { showOpenDialog: record('dialog.showOpenDialog', null), showSaveDialog: record('dialog.showSaveDialog', null), pickFile: record('dialog.pickFile', null), pickFolder: record('dialog.pickFolder', null) },
@@ -443,14 +443,14 @@ test('all external plugin packages use the React contract', { skip: SOURCE ? fal
           await close.props.onClick(clickEvent())
           assert.ok(callbacks.some(([kind]) => kind === 'close'), `${id}: rendered close control did not call onClose`)
         }
-        const genericActions = ['timer', 'github-notify', 'linuxdo-notify', 'wecom-todo', 'sidecar-echo']
+        const genericActions = ['timer', 'github-notify', 'wecom-todo', 'sidecar-echo']
         if (genericActions.includes(id)) {
           const action = actionNode(captured.nodes, 'Contract action')
           assert.ok(action, `${id}: event action should remain visible`)
           await action.props.onClick(clickEvent())
           assert.ok(callbacks.some(([kind, actionId]) => kind === 'action' && actionId === 'contract-action'), `${id}: event action id was not forwarded`)
         }
-        const fixedAction = id === 'bt-music' ? ['启动程序', 'open-player'] : id === 'dota2-typewriter' ? ['开始', 'start'] : null
+        const fixedAction = id === 'bt-music' ? ['启动程序', 'open-player'] : null
         if (fixedAction) {
           const action = actionNode(captured.nodes, fixedAction[0])
           assert.ok(action, `${id}: primary action is missing`)

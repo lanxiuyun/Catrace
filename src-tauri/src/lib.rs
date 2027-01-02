@@ -28,7 +28,7 @@ mod window_manager;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use active_win_pos_rs::get_active_window;
 use base64::Engine;
@@ -80,15 +80,25 @@ const FULLSCREEN_SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
 const FULLSCREEN_SAMPLE_SECONDS: u32 = 2;
 const FULLSCREEN_SECONDS_CAP: u32 = 60;
 
+fn next_fullscreen_seconds(current: u32, fullscreen_open: bool) -> u32 {
+    if fullscreen_open {
+        current
+            .saturating_add(FULLSCREEN_SAMPLE_SECONDS)
+            .min(FULLSCREEN_SECONDS_CAP)
+    } else {
+        current
+    }
+}
+
 fn start_fullscreen_sampling(state: Arc<Mutex<ActivityState>>, app_handle: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(FULLSCREEN_SAMPLE_INTERVAL).await;
-            if window_manager::is_fullscreen_reminder_open(&app_handle) {
+            let fullscreen_open = window_manager::is_fullscreen_reminder_open(&app_handle);
+            if fullscreen_open {
                 let mut activity = state.lock().unwrap();
                 activity.fullscreen_seconds =
-                    (activity.fullscreen_seconds + FULLSCREEN_SAMPLE_SECONDS)
-                        .min(FULLSCREEN_SECONDS_CAP);
+                    next_fullscreen_seconds(activity.fullscreen_seconds, fullscreen_open);
             }
         }
     });
@@ -139,6 +149,8 @@ fn is_media_active(_whitelist: &[String]) -> Option<bool> {
 pub struct ActivityState {
     /// 当前分钟累计的活跃秒数（2s 采样命中一次记 2 秒）。
     pub active_seconds: u32,
+    /// 最近一次 2s 采样判定为活跃的时刻；用于“此刻是否正在使用”接口。
+    pub last_active_sample_at: Option<Instant>,
     /// 当前分钟是否至少成功读取过一次系统 idle。
     pub idle_sampled: bool,
     /// 当前分钟全屏休息提醒累计存在的秒数。
@@ -722,6 +734,16 @@ fn get_fullscreen_settings(db: tauri::State<db::Db>) -> serde_json::Value {
     })
 }
 
+fn validate_fullscreen_settings(opacity: i64, fit_mode: &str) -> Result<(), String> {
+    if !(0..=100).contains(&opacity) {
+        return Err("opacity must be between 0 and 100".into());
+    }
+    if !matches!(fit_mode, "contain" | "cover" | "fill") {
+        return Err("fit_mode must be one of contain, cover, fill".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn set_fullscreen_settings(
     bg_image: String,
@@ -731,6 +753,8 @@ fn set_fullscreen_settings(
     db: tauri::State<db::Db>,
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
+    validate_fullscreen_settings(opacity, &fit_mode)?;
+
     let app_data_dir = app_handle
         .path()
         .app_data_dir()
@@ -1433,6 +1457,7 @@ pub fn run() {
             plugin_api::plugin_api_event_close,
             plugin_api::plugin_api_activity_observe,
             plugin_api::plugin_api_get_activity,
+            plugin_api::plugin_api_get_activity_now,
             plugin_api::plugin_api_get_last_real_rest,
             plugin_api::plugin_api_get_records,
             plugin_api::plugin_api_audio_play,
@@ -1485,4 +1510,61 @@ pub fn run() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{next_fullscreen_seconds, validate_fullscreen_settings};
+
+    #[test]
+    fn fullscreen_settings_accepts_supported_values() {
+        for opacity in [0, 1, 50, 99, 100] {
+            for fit_mode in ["contain", "cover", "fill"] {
+                assert!(
+                    validate_fullscreen_settings(opacity, fit_mode).is_ok(),
+                    "opacity={opacity}, fit_mode={fit_mode}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn fullscreen_settings_rejects_invalid_opacity() {
+        for opacity in [-1, 101, i64::MAX, i64::MIN] {
+            let error = validate_fullscreen_settings(opacity, "contain")
+                .expect_err("invalid opacity should fail");
+            assert!(error.contains("opacity"));
+        }
+    }
+
+    #[test]
+    fn fullscreen_settings_rejects_invalid_fit_mode() {
+        for fit_mode in ["", "Contain", "stretch", " contain", "cover "] {
+            let error = validate_fullscreen_settings(50, fit_mode)
+                .expect_err("invalid fit_mode should fail");
+            assert!(error.contains("fit_mode"));
+        }
+    }
+
+    #[test]
+    fn fullscreen_seconds_stay_unchanged_when_window_closed() {
+        for current in [0, 14, 58, 60] {
+            assert_eq!(next_fullscreen_seconds(current, false), current);
+        }
+    }
+
+    #[test]
+    fn fullscreen_seconds_accumulate_and_trigger_gate() {
+        assert_eq!(next_fullscreen_seconds(0, true), 2);
+        let at_gate = next_fullscreen_seconds(14, true);
+        assert_eq!(at_gate, 16);
+        assert!(crate::activity::fullscreen_gate_applies(at_gate));
+    }
+
+    #[test]
+    fn fullscreen_seconds_cap_at_sixty() {
+        assert_eq!(next_fullscreen_seconds(58, true), 60);
+        assert_eq!(next_fullscreen_seconds(60, true), 60);
+        assert_eq!(next_fullscreen_seconds(u32::MAX, true), 60);
+    }
 }

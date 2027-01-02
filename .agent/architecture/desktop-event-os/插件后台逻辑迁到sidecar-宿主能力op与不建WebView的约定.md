@@ -7,13 +7,14 @@
 Sidecar 向 stdout 写请求，宿主经 stdin 返回 `response`。每个请求携带 `v: 1` 与唯一 `requestId`。
 
 ```json
-{"v":1,"op":"activity.get","requestId":"a1"}
+{"v":1,"op":"activity.get_minute","requestId":"a1"}
 {"v":1,"op":"response","requestId":"a1","ok":true,"result":{"active":true,"at":123}}
 ```
 
 | op | 请求字段 | 宿主结果 / 约束 |
 |----|----------|----------------|
-| `activity.get` | — | `{ active, at }`，`at` 为毫秒时间戳；全屏提醒开启时不活跃，否则任一插件来源活跃或本地判定活跃即活跃 |
+| `activity.get_minute` | — | `{ active, at }`；当前分钟按最终融合规则计算（本地输入 >=15 秒，包含插件来源，全屏累计 >=15 秒才强制休息）；`activity.get` 为兼容别名 |
+| `activity.get_now` | — | `{ active, at }`；本机此刻是否正在使用（最近 2 秒 idle 采样 3 秒内有效，媒体快照/屏幕/当前全屏窗口，不含分钟级插件来源） |
 | `activity.observe` | `source`, `active`, 可选 `at` | 上报当前分钟来源；`at` 为 unix 秒，缺省当前时间；只接受最近 3 分钟 |
 | `clipboard.write_text` | `text` | 写系统剪贴板，成功 `result: true` |
 | `shell.open_url` | `url` | 仅 http/https，成功 `result: true` |

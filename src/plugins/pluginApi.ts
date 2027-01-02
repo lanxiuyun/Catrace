@@ -56,6 +56,7 @@ export type PluginEventPublishOptions = {
 }
 
 export type PluginActivitySnapshot = {
+  /** `getMinute()` uses the minute rule; `getNow()` uses recent local input. */
   active: boolean
   activeSeconds: number
   /** @deprecated use activeSeconds */
@@ -142,7 +143,12 @@ export type PluginApi = {
   }
   /** Host activity / rest anchors for interval schedulers. */
   activity: {
+    /** @deprecated Use `getMinute()` or `getNow()` to make the time semantics explicit. */
     get(): Promise<PluginActivitySnapshot>
+    /** Current minute's fused result, using the same 15s threshold as settled records. */
+    getMinute(): Promise<PluginActivitySnapshot>
+    /** Whether this computer is being used right now (recent local input, media, screen). */
+    getNow(): Promise<PluginActivitySnapshot>
     getLastRealRest(): Promise<number | null>
     /** Unix seconds, half-open `[from, to)`. Max 31 days. Sparse minute rows. */
     getRecords(range: { from: number; to: number }): Promise<PluginActivityRecord[]>
@@ -251,6 +257,8 @@ export function createPluginApi(pluginId: string): PluginApi {
     },
     activity: {
       get: () => invoke<PluginActivitySnapshot>('plugin_api_get_activity', { pluginId }),
+      getMinute: () => invoke<PluginActivitySnapshot>('plugin_api_get_activity', { pluginId }),
+      getNow: () => invoke<PluginActivitySnapshot>('plugin_api_get_activity_now', { pluginId }),
       getLastRealRest: () => invoke<number | null>('plugin_api_get_last_real_rest', { pluginId }),
       getRecords: ({ from, to }) =>
         invoke<PluginActivityRecord[]>('plugin_api_get_records', { pluginId, from, to }),

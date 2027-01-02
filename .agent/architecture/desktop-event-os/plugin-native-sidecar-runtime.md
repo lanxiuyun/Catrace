@@ -70,7 +70,8 @@ Manifest 扫描不对 sidecar 的 command/cwd/env 设置解释器白名单或目
 | `log` | `level`、`message`、可选 `data` |
 | `response` | 应答宿主 RPC：`requestId`、`ok`、`result` 或 `error` |
 | `storage.get` / `storage.set` | `requestId`、`key`；set 另带 `value`，见[Storage 往返](sidecar-storage往返协议与Plugins-UI运行态约定.md) |
-| `activity.get` | `requestId`；拉取 `{ active, at }` |
+| `activity.get_minute` / `activity.get` | `requestId`；拉取当前分钟融合结果 `{ active, at }`，旧 `activity.get` 为兼容别名 |
+| `activity.get_now` | `requestId`；拉取本机此刻是否正在使用 `{ active, at }` |
 | `activity.observe` | `requestId`、`source`、`active`、可选 `at`；上报当前分钟来源观测 |
 | `clipboard.write_text` | `requestId`、`text` |
 | `shell.open_url` | `requestId`、`url`，仅 http/https |

@@ -1,6 +1,6 @@
 # 外部插件设置页统一用 HeroUI 组件
 
-宿主所有窗口的 UI 已经是 HeroUI v3（见[宿主界面迁到 HeroUI 3](../devlog/2026-11-11-宿主界面迁到HeroUI-3并把Radix限定到插件UI.md)），但外部插件的设置面板一直是 Radix Themes / 手写控件，同一个插件详情页里「久坐提醒」和外部插件设置怎么看都不像一家人。本轮把已上架的外部插件设置页统一改成 HeroUI。
+宿主所有窗口的 UI 已经是 HeroUI v3（见[宿主界面迁到 HeroUI 3](../../devlog/2026-11-11-宿主界面迁到HeroUI-3并把Radix限定到插件UI.md)），但外部插件的设置面板一直是 Radix Themes / 手写控件，同一个插件详情页里「久坐提醒」和外部插件设置怎么看都不像一家人。本轮把已上架的外部插件设置页统一改成 HeroUI。
 
 ## 宿主侧改动
 
@@ -20,7 +20,7 @@ globalThis.__CATRACE_HEROUI__ ??= HeroUI
 | 状态 | 插件 |
 |---|---|
 | 设置页已改 HeroUI | agent-notify、dsh-chat、github-notify、pastedrop、smsforwarder-notify |
-| 仍走 Radix / 手写控件 | timer、bt-music、heatmap、wecom-todo、linuxdo-notify、napcat-qq、pywechat-reply、sidecar-echo、notify-demo、dota2-typewriter |
+| 仍走 Radix / 手写控件 | timer、bt-music、heatmap、wecom-todo、napcat-qq、pywechat-reply、sidecar-echo、notify-demo |
 | Toast 卡片（`ui.mjs`） | 本次不动，仍走 Radix 或自绘 |
 
 新插件、以及后续迁移的插件设置页统一按 catrace-plugin 仓库的 `.agent/features/shared-ui/hero-ui-settings.md` 写。
@@ -53,6 +53,6 @@ globalThis.__CATRACE_HEROUI__ ??= HeroUI
 
 ## 相关
 
-- 外部插件合同：[m10-external-plugins.md](../architecture/desktop-event-os/m10-external-plugins.md)
+- 外部插件合同：[m10-external-plugins.md](../../architecture/desktop-event-os/m10-external-plugins.md)
 - 宿主设置控件语言：[插件详情页设置面板的行语言与控件尺寸规范.md](插件详情页设置面板的行语言与控件尺寸规范.md)
-- HeroUI 全局类名撞车约定：[HeroUI组件全局类名和Catrace通用类名撞车的处理约定.md](../architecture/theme/HeroUI组件全局类名和Catrace通用类名撞车的处理约定.md)
+- HeroUI 全局类名撞车约定：[HeroUI组件全局类名和Catrace通用类名撞车的处理约定.md](../../architecture/theme/HeroUI组件全局类名和Catrace通用类名撞车的处理约定.md)

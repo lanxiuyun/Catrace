@@ -10,12 +10,23 @@ Catrace 是一款桌面端事件 OS：以统一事件协议承载休息提醒、
 
 **插件生态**：外部插件在独立仓库 [catrace-plugin](https://github.com/lanxiuyun/catrace-plugin) 维护。插件中心按固定 commit 下载到 `app_data/plugins/`，安装后默认停用，用户通过开关启用。
 
+## 默认开发流程
+
+1. **先理解再改** — 先读相关源码、测试与 `.agent` 文档；需求或产品口径有歧义先问，不猜；区分用户目标与实现方案。
+2. **先定验收** — Bug 先补能失败的回归测试，功能先写清可验证的验收条件与边界；优先用架构、API、类型或测试消除错误使用的可能。
+3. **最小改动** — 只改任务直接相关的文件与代码，不顺手重构；需要扩大范围时先说明原因。
+4. **完成必须验证** — 编译通过不等于完成。默认运行 `pnpm verify`，或按改动范围运行 `pnpm typecheck`、`pnpm test`、`cargo test` 等对应检查；前端/原生实机验证仍严格遵守规则 8，仅在用户明确授权时进行；不能验证的部分必须明确说明。
+5. **纠错下沉** — 重复出现或可机械化的问题，按“架构/API → 类型/静态检查 → 回归测试 → 运行时验证 → 最小文档规则”的顺序固化；不要把一次性纠错只写进 AGENTS 或注释。
+6. **交付证据** — 汇报改了什么、实际运行了哪些验证、哪些场景未验证及剩余风险；只有用户明确要求才 commit / push。
+
+按任务先读对应流程：修 Bug → [Bug 修复](.agent/skills/bug-fix/README.md)；新功能或行为变更 → [功能开发](.agent/skills/feature-development/README.md)；用户纠错或新增长期约束 → [约束固化](.agent/skills/constraint-hardening/README.md)；体系总览见 [AI 工程体系](.agent/architecture/ai-engineering/README.md)。
+
 ## 关键规则
 
 - **PR 使用中文**：创建或更新 Pull Request 时，标题和描述均用中文撰写。
 1. **先读代码再改** — Rust 主组合在 [lib.rs](src-tauri/src/lib.rs)；Event/Signal 在 `event.rs` / `bus.rs` / `signal.rs`；主窗在 [src/app/pages/](src/app/pages/)，独立窗在 [src/app/windows/](src/app/windows/)，共享组件与业务状态在 [src/components/](src/components/) / [src/stores/](src/stores/)
 2. **跨平台** — 任何平台相关代码必须 `#[cfg]` 隔离，标配降级方案
-3. **不要自动启动 dev server** — 先跑 `pnpm typecheck` / `pnpm build` / `cargo check`
+3. **不要自动启动 dev server** — 默认验证入口为 `pnpm verify`，也可按改动范围运行 `pnpm typecheck`、`pnpm test`、`cargo test` 以及 `pnpm build` / `cargo check`
 4. **前端尺寸用 rem** — `1rem = 16px`，例外：1px 边框、blur、SVG viewBox
 5. **简单配置用 Store 插件** — 非业务核心的前端配置走 `@tauri-apps/plugin-store`，不进 SQLite
 6. **修改版本号** — 用 `pnpm version:set <x.y.z>`，勿手改单文件。说明见 [version-management](.agent/reference/version-management.md)

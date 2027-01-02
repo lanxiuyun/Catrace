@@ -17,6 +17,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Verify version sync
+        run: node --test scripts/test-version-sync.mjs
+
       - name: Get version
         id: version
         run: |

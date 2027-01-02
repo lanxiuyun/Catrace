@@ -8,6 +8,8 @@ pnpm version:set 26.8.26
 
 脚本：`scripts/set-version.mjs`（`package.json` → `version:set`）。一次写入下列文件，二进制替换，不改换行 / BOM：
 
+CI 的 `pnpm test` 与 Release 预检会校验四处版本一致。
+
 | 文件 | 读取方 |
 |------|--------|
 | `package.json` → `"version"` | GitHub Actions workflow（发布 & updater URL） |
