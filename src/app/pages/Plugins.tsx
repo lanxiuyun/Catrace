@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Button } from '@heroui/react'
+import { Armchair, Smartphone } from 'lucide-react'
 import {
-  getConfig, getFullscreenSettings, getReminderMode, getReminderText, setConfig,
-  setFullscreenSettings, setReminderMode, setReminderText, setRestPluginEnabled,
-  testNotification, type AppConfig,
+  getConfig, getFullscreenSettings, getMobileBridgeStatus, getReminderMode, getReminderText, setConfig,
+  setFullscreenSettings, setMobileBridgeEnabled, setReminderMode, setReminderText, setRestPluginEnabled,
+  testNotification, type AppConfig, type MobileBridgeStatus,
 } from '../../api/tauri'
 import { useT } from '../i18n'
 import { showToast } from '../ui/toast'
@@ -11,6 +12,7 @@ import { PluginCenter } from './plugins/PluginCenter'
 import {
   RestSettings, type FullscreenState, type ReminderMode, type ReminderText,
 } from './plugins/RestSettings'
+import { MobileSettings } from './plugins/MobileSettings'
 import './plugins.css'
 
 const SAVE_DEBOUNCE_MS = 500
@@ -20,7 +22,7 @@ const DEFAULT_CONFIG: AppConfig = {
 const DEFAULT_FULLSCREEN: FullscreenState = { bg: '', opacity: 80, fitMode: 'contain', elementTransforms: '' }
 const DEFAULT_TEXT: ReminderText = { title: '', body: '' }
 
-/** The built-in reminder keeps its native React settings inside the plugin center. */
+/** Built-in plugins (rest reminder, Catrace Link) keep native React settings inside the plugin center. */
 export function Plugins() {
   const t = useT()
   const [config, setConfigState] = useState<AppConfig>(DEFAULT_CONFIG)
@@ -33,6 +35,10 @@ export function Plugins() {
   const [loadError, setLoadError] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const restOperation = useRef(false)
+  const [mobileStatus, setMobileStatus] = useState<MobileBridgeStatus | null>(null)
+  const [mobileBusy, setMobileBusy] = useState(true)
+  const [mobileReady, setMobileReady] = useState(false)
+  const mobileOperation = useRef(false)
   const timers = useRef<{
     config?: ReturnType<typeof setTimeout>
     fullscreen?: ReturnType<typeof setTimeout>
@@ -83,6 +89,28 @@ export function Plugins() {
       pendingSaves.current = {}
     }
   }, [t, loadAttempt])
+
+  useEffect(() => {
+    let alive = true
+    setMobileBusy(true)
+    setMobileReady(false)
+    void (async () => {
+      try {
+        const next = await getMobileBridgeStatus()
+        if (!alive) return
+        setMobileStatus(next)
+      } catch (error) {
+        console.error('Failed to load mobile plugin settings', error)
+        if (alive) showToast(t('settings.messages.loadFailed'), 'error')
+      } finally {
+        if (alive) {
+          setMobileReady(true)
+          setMobileBusy(false)
+        }
+      }
+    })()
+    return () => { alive = false }
+  }, [t])
 
   const pendingSaves = useRef<Record<string, (() => Promise<void>) | undefined>>({})
   const debounceSave = (key: 'config' | 'fullscreen' | 'text', save: () => Promise<void>) => {
@@ -140,6 +168,17 @@ export function Plugins() {
     } catch { showToast(t('settings.messages.saveFailed'), 'error') }
     finally { restOperation.current = false; setRestBusy(false) }
   }
+  const toggleMobile = async (value: boolean) => {
+    if (mobileOperation.current) return
+    mobileOperation.current = true
+    setMobileBusy(true)
+    try {
+      const next = await setMobileBridgeEnabled(value)
+      setMobileStatus(next)
+      window.dispatchEvent(new CustomEvent('catrace:plugin-enabled-changed', { detail: { id: 'mobile', enabled: value } }))
+    } catch { showToast(t('settings.messages.saveFailed'), 'error') }
+    finally { mobileOperation.current = false; setMobileBusy(false) }
+  }
   const changeMode = async (next: ReminderMode) => {
     const previous = mode
     setModeState(next)
@@ -162,17 +201,43 @@ export function Plugins() {
     event.target.value = ''
   }
 
+  const restContent = !restReady ? <div className="ct-market-settings-status" role={loadError ? 'alert' : 'status'}>
+    <p>{t(loadError ? 'settings.messages.loadFailed' : 'pluginMarket.loadingSettings')}</p>
+    {loadError && <Button variant="tertiary" onClick={() => setLoadAttempt((value) => value + 1)}>{t('pluginMarket.retry')}</Button>}
+  </div> : <RestSettings
+    enabled={enabled} config={config} mode={mode} fullscreen={fullscreen} text={text}
+    testing={testing} onUpdateConfig={updateConfig} onUpdateFullscreen={updateFullscreen}
+    onUpdateText={updateText} onChangeMode={(next) => void changeMode(next)}
+    onBgFile={handleBgFile} onTest={() => void sendTest()}
+  />
+  const mobileContent = !mobileReady
+    ? <div className="ct-market-settings-status" role="status"><p>{t('pluginMarket.loadingSettings')}</p></div>
+    : <MobileSettings status={mobileStatus} onStatusChange={setMobileStatus} />
+
   return (
-    <PluginCenter restEnabled={enabled} restBusy={restBusy} restReady={restReady} onToggleRest={(value) => void toggleRest(value)}>
-      {!restReady ? <div className="ct-market-settings-status" role={loadError ? 'alert' : 'status'}>
-        <p>{t(loadError ? 'settings.messages.loadFailed' : 'pluginMarket.loadingSettings')}</p>
-        {loadError && <Button variant="tertiary" onClick={() => setLoadAttempt((value) => value + 1)}>{t('pluginMarket.retry')}</Button>}
-      </div> : <RestSettings
-        enabled={enabled} config={config} mode={mode} fullscreen={fullscreen} text={text}
-        testing={testing} onUpdateConfig={updateConfig} onUpdateFullscreen={updateFullscreen}
-        onUpdateText={updateText} onChangeMode={(next) => void changeMode(next)}
-        onBgFile={handleBgFile} onTest={() => void sendTest()}
-      />}
-    </PluginCenter>
+    <PluginCenter builtins={[
+      {
+        id: 'rest',
+        name: t('plugins.rest.name'),
+        description: t('plugins.rest.subtitle'),
+        icon: <Armchair aria-hidden="true" />,
+        enabled,
+        busy: restBusy,
+        ready: restReady,
+        onToggle: (value) => void toggleRest(value),
+        content: restContent,
+      },
+      {
+        id: 'mobile',
+        name: t('plugins.mobile.name'),
+        description: t('plugins.mobile.subtitle'),
+        icon: <Smartphone aria-hidden="true" />,
+        enabled: mobileStatus?.enabled !== false,
+        busy: mobileBusy,
+        ready: mobileReady,
+        onToggle: (value) => void toggleMobile(value),
+        content: mobileContent,
+      },
+    ]} />
   )
 }

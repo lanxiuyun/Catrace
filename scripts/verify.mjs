@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const isWindows = process.platform === 'win32'
-const pnpm = isWindows ? 'pnpm.cmd' : 'pnpm'
+// Windows 上 pnpm 可能是 pnpm.exe（winget）或 pnpm.cmd（npm）；shell 会按 PATHEXT 自动解析。
+const pnpm = 'pnpm'
 
 const steps = [
   { title: 'Typecheck', command: pnpm, args: ['typecheck'], shell: isWindows },

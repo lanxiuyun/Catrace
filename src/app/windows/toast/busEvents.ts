@@ -154,7 +154,7 @@ export function createToastBusEvents({
     }
 
     // sdk / plugin: same event id OR same dedupe_key → refresh in place (never remount card).
-    if (kind === 'sdk' || isPluginEvent) {
+    if (kind === 'sdk' || kind === 'mobile' || isPluginEvent) {
       const existing = items.current.find((n) => n.eventId === event.id && !n.leaving)
         || (dedupeKey
           ? items.current.find((n) => n.dedupeKey === dedupeKey && !n.leaving)
@@ -189,10 +189,17 @@ export function createToastBusEvents({
         if (pluginHandle?.uiUrl) existing.uiUrl = pluginHandle.uiUrl
         existing.visible = true
         if (!event.sticky) {
-          // Hover paused the close timeout. A chat upsert must not restart it,
-          // or the CSS bar stays frozen while the card still auto-dismisses.
-          if (!existing.isHovered) {
-            const autoHideMs = resolveAutoHideMs(event, false)
+          const autoHideMs = resolveAutoHideMs(event, false)
+          if (kind === 'mobile') {
+            // A new message in the same chat thread upserts the card; restart the
+            // full auto-hide window. While hovered the timer stays paused, but the
+            // remaining time is refreshed so leaving hover gives the full window.
+            existing.remainingMs = autoHideMs
+            existing.totalMs = autoHideMs
+            if (!existing.isHovered) startTimer(existing)
+          } else if (!existing.isHovered) {
+            // Hover paused the close timeout. A plugin upsert must not restart it,
+            // or the CSS bar stays frozen while the card still auto-dismisses.
             existing.remainingMs = autoHideMs
             existing.totalMs = autoHideMs
             startTimer(existing)
@@ -218,6 +225,7 @@ export function createToastBusEvents({
         rest_streak: typeof p.rest_streak === 'number' ? p.rest_streak : 0,
         remaining_minutes: typeof p.remaining_minutes === 'number' ? p.remaining_minutes : 0,
         is_complete: Boolean(p.is_complete),
+        testPreview: p.test_preview === true,
         title: event.title || undefined,
         body: event.body || undefined,
         eventId: event.id,
@@ -245,7 +253,7 @@ export function createToastBusEvents({
         existing.boundary = boundary
         existing.toastStyle = toastStyle
         existing.visible = true
-        if (kind === 'sdk' || isPluginEvent) {
+        if (kind === 'sdk' || kind === 'mobile' || isPluginEvent) {
           existing.level = event.level
           existing.sdkActions = event.actions || []
           existing.sdkProgress = event.progress ?? null
@@ -270,7 +278,7 @@ export function createToastBusEvents({
         if (
           kind !== 'special' &&
           kind !== 'update' &&
-          !(kind === 'sdk' && event.sticky) &&
+          !((kind === 'sdk' || kind === 'mobile') && event.sticky) &&
           !stickyPlugin &&
           !existing.isHovered
         ) {
@@ -290,6 +298,7 @@ export function createToastBusEvents({
       boundary,
       title: event.title || '',
       body: event.body || '',
+      testPreview: p.test_preview === true,
       eventId: event.id,
       dedupeKey,
       toastStyle,
@@ -299,7 +308,7 @@ export function createToastBusEvents({
       sticky: !!event.sticky,
       sdkActions: kind === 'sdk' || isPluginEvent ? (event.actions || []) : undefined,
       sdkProgress: kind === 'sdk' || isPluginEvent ? (event.progress ?? null) : undefined,
-      busEvent: isPluginEvent ? event : undefined,
+      busEvent: isPluginEvent || kind === 'mobile' ? event : undefined,
       pluginId,
       uiUrl: pluginHandle?.uiUrl,
       tag: typeof p.tag === 'string' ? p.tag : undefined,
@@ -308,7 +317,10 @@ export function createToastBusEvents({
         p.category === 'history' || p.category === 'life'
           ? p.category
           : undefined,
-      autoHideMs: kind === 'notification' ? resolveAutoHideMs(event, false) : undefined,
+      autoHideMs:
+        kind === 'notification' || kind === 'mobile'
+          ? resolveAutoHideMs(event, false)
+          : undefined,
       appName:
         kind === 'notification' && typeof p.app_name === 'string' ? p.app_name : undefined,
       iconUrl:

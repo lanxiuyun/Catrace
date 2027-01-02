@@ -3,6 +3,7 @@ import * as RadixThemes from '@radix-ui/themes'
 import * as HeroUI from '@heroui/react'
 import { createPluginApi, type PluginApi } from './pluginApi'
 import * as SettingsUI from '../components/SettingsCard'
+import * as ToastUI from '../components/ToastCloseButton'
 
 /**
  * External ESM modules share the host React instance; Blob modules cannot resolve bare imports.
@@ -13,6 +14,7 @@ export type PluginReactRuntime = typeof React
 export type PluginRadixRuntime = typeof RadixThemes
 export type PluginHeroUIRuntime = typeof HeroUI
 export type PluginSettingsUIRuntime = typeof SettingsUI
+export type PluginToastUIRuntime = Pick<typeof ToastUI, 'ToastCloseButton'>
 
 declare global {
   // eslint-disable-next-line no-var
@@ -24,6 +26,8 @@ declare global {
   // eslint-disable-next-line no-var
   var __CATRACE_SETTINGS_UI__: PluginSettingsUIRuntime | undefined
   // eslint-disable-next-line no-var
+  var __CATRACE_TOAST_UI__: PluginToastUIRuntime | undefined
+  // eslint-disable-next-line no-var
   var __CATRACE_CREATE_PLUGIN_API__: ((pluginId: string) => PluginApi) | undefined
 }
 
@@ -33,5 +37,6 @@ export function ensurePluginRuntime(): void {
   globalThis.__CATRACE_RADIX__ ??= RadixThemes
   globalThis.__CATRACE_HEROUI__ ??= HeroUI
   globalThis.__CATRACE_SETTINGS_UI__ ??= SettingsUI
+  globalThis.__CATRACE_TOAST_UI__ ??= ToastUI
   globalThis.__CATRACE_CREATE_PLUGIN_API__ ??= createPluginApi
 }

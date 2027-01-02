@@ -1,6 +1,4 @@
-import { Button } from '@heroui/react'
-import { X } from 'lucide-react'
-import { useT } from '../app/i18n'
+import { ToastCloseButton } from './ToastCloseButton'
 import './SpecialDayToastCard.css'
 
 export type SpecialDayCategory = 'history' | 'life'
@@ -8,7 +6,7 @@ export type SpecialDayCategory = 'history' | 'life'
 export interface SpecialDayToastCardProps {
   title: string
   body: string
-  tag: string
+  tag?: string
   icon: string
   category: SpecialDayCategory
   onClose?: () => void
@@ -16,23 +14,21 @@ export interface SpecialDayToastCardProps {
 
 const THEMES = {
   history: {
-    tagBg: 'rgba(42, 43, 46, 0.08)', tagFg: 'var(--ct-text-muted)', title: 'var(--ct-text)', body: 'var(--ct-text-muted)',
-    divider: 'linear-gradient(90deg, rgba(42,43,46,0.28), rgba(42,43,46,0.06) 80%, transparent)',
-    iconBg: 'rgba(42, 43, 46, 0.08)', close: 'var(--ct-text-subtle)',
+    title: 'var(--ct-text)', body: 'var(--ct-text-muted)',
+    iconBg: 'rgba(42, 43, 46, 0.08)',
     bg: 'linear-gradient(135deg, var(--ct-bg) 0%, var(--ct-bg) 60%, var(--ct-border) 100%)',
     border: 'rgba(42, 43, 46, 0.12)', shadow: 'rgba(42, 43, 46, 0.10)',
   },
   life: {
-    tagBg: 'rgba(0, 82, 217, 0.08)', tagFg: 'var(--ct-info)', title: 'var(--ct-info)', body: 'var(--ct-info)',
-    divider: 'linear-gradient(90deg, rgba(0,82,217,0.30), rgba(0,82,217,0.06) 80%, transparent)',
-    iconBg: 'rgba(0, 82, 217, 0.08)', close: 'var(--ct-info)',
-    bg: 'linear-gradient(135deg, var(--ct-info-soft) 0%, var(--ct-info-soft) 60%, var(--ct-info-soft) 100%)',
+    title: 'var(--ct-info)', body: 'var(--ct-info)',
+    iconBg: 'rgba(0, 82, 217, 0.08)',
+    // 混入不透明 surface：HeroUI 的 --accent-soft 是 12–15% 透明色，直接铺底会透出桌面。
+    bg: 'color-mix(in oklab, var(--ct-info) 10%, var(--ct-surface))',
     border: 'rgba(0, 82, 217, 0.14)', shadow: 'rgba(0, 82, 217, 0.12)',
   },
 } as const
 
-export default function SpecialDayToastCard({ title, body, tag, icon, category, onClose }: SpecialDayToastCardProps) {
-  const t = useT()
+export default function SpecialDayToastCard({ title, body, icon, category, onClose }: SpecialDayToastCardProps) {
   const theme = THEMES[category]
   // Windows WebView2 may render a flag emoji as letters; retain the SVG token.
   const isCnFlag = icon === 'flag-cn' || icon === 'CN' || icon.includes('🇨🇳')
@@ -52,13 +48,10 @@ export default function SpecialDayToastCard({ title, body, tag, icon, category, 
               </g>
             </svg> : icon}
           </span>
-          <div className="special-titles"><h2 className="title" style={{ color: theme.title }}>{title}</h2><span className="special-tag" style={{ background: theme.tagBg, color: theme.tagFg }}>{tag}</span></div>
+          <h2 className="title" style={{ color: theme.title }}>{title}</h2>
         </div>
-        <Button isIconOnly size="sm" variant="ghost" className="ct-toast-card-close" aria-label={t('common.close')} style={{ color: theme.close }} onClick={onClose}>
-          <X size={16} />
-        </Button>
+        <ToastCloseButton onClose={onClose} />
       </div>
-      <div className="special-divider" style={{ background: theme.divider }} />
       <p className="body-text" style={{ color: theme.body }}>{body}</p>
     </div>
   )

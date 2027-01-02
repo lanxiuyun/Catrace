@@ -28,6 +28,16 @@ const HeroUI = {
   Button: ({ children, variant, size, ...props }) => React.createElement('button', props, children),
   Input: primitive, TextArea: primitive, Select: compound(), ListBox: compound(), Slider: compound(),
   NumberField: compound(), ToggleButton: primitive, ToggleButtonGroup: compound(), ToggleButtonGroupSeparator: primitive,
+  Chip: primitive,
+  Switch: Object.assign(primitive, { Content: primitive, Control: primitive, Thumb: primitive }),
+  AlertDialog: {
+    Backdrop: primitive, Container: primitive, Dialog: primitive, CloseTrigger: primitive,
+    Header: primitive, Icon: primitive, Heading: primitive, Body: primitive, Footer: primitive,
+  },
+  Modal: {
+    Backdrop: primitive, Container: primitive, Dialog: primitive, CloseTrigger: primitive,
+    Header: primitive, Heading: primitive, Body: primitive, Footer: primitive,
+  },
 }
 
 function hooks() {
@@ -86,10 +96,16 @@ function harness(locale = 'en-US', apiOverrides = {}) {
   let api
   const dependencies = {
     react, 'react/jsx-runtime': jsxRuntime, '@heroui/react': HeroUI,
-    'lucide-react': { Send: primitive, Lock: primitive, Unlock: primitive },
+    'lucide-react': { Send: primitive, Lock: primitive, Unlock: primitive, Armchair: primitive, Smartphone: primitive },
     '@tauri-apps/api/core': { invoke: unexpected, Channel: class {} },
     '@tauri-apps/plugin-updater': { Update: class {} },
     '@tauri-apps/api/webviewWindow': { getCurrentWebviewWindow: unexpected },
+    '@tauri-apps/plugin-opener': { openUrl: async () => {} },
+    'qrcode-generator': (() => {
+      const create = () => ({ addData() {}, make() {}, getModuleCount: () => 21, isDark: () => false })
+      create.default = create
+      return create
+    })(),
   }
   const messages = () => evaluate(`src/i18n/locales/${locale}.ts`).default
   const t = key => key.split('.').reduce((node, part) => node?.[part], messages()) ?? key
@@ -114,7 +130,7 @@ function harness(locale = 'en-US', apiOverrides = {}) {
         if (relative === 'src/app/i18n.ts') return { useT: () => t }
         if (relative === 'src/app/store.ts') return { useShellStore: select => select({ locale }) }
         if (relative === 'src/app/ui/toast.tsx') return { showToast: (...args) => toastCalls.push(args) }
-        if (relative.endsWith('/PluginCenter.tsx')) return { PluginCenter: primitive }
+        if (relative.endsWith('/PluginCenter.tsx')) return { PluginCenter: ({ builtins = [], children }) => React.createElement('div', null, children ?? builtins.map(item => React.createElement('div', { key: item.id }, item.content))) }
         if (relative.endsWith('/PluginSettingRow.tsx')) return { PluginSettingRow: primitive }
         return evaluate(relative)
       },
@@ -122,7 +138,11 @@ function harness(locale = 'en-US', apiOverrides = {}) {
     modules.set(path, exports)
     return exports
   }
-  api = { ...evaluate('src/api/tauri.ts'), ...apiOverrides }
+  api = {
+    ...evaluate('src/api/tauri.ts'),
+    getMobileBridgeStatus: async () => ({ enabled: true, running: false, port: 26527, listen_error: '', token: '', desktop_name: '', hostname: '', addresses: [], links: [], devices: [], stats: { notifications: 0, replies: 0, reply_results: 0 }, card_duration_sec: 10, only_push_when_active: false, chat_apps: ['微信', 'QQ'], blocked_apps: [], blocked_titles: [] }),
+    ...apiOverrides,
+  }
   return {
     evaluate, api, observers, t, dispatched, toastCalls,
     render(path, name, props = {}, key = path) {
@@ -402,7 +422,7 @@ test('Plugins reloads zero opacity and saved layout, keeps local edits live and 
     setFullscreenSettings: async (...args) => saves.push(args),
   })
   h.render(pluginsPath, 'Plugins'); h.commit(pluginsPath); await flush()
-  const settings = () => childOfType(h.render(pluginsPath, 'Plugins'), h.evaluate(settingsPath).RestSettings)
+  const settings = () => h.render(pluginsPath, 'Plugins').props.builtins.find((item) => item.id === 'rest').content
   let current = settings()
   assert.equal(current.props.fullscreen.opacity, 0); assert.equal(current.props.fullscreen.elementTransforms, serialized)
   current.props.onUpdateFullscreen({ opacity: 55, fitMode: 'fill' })
@@ -444,8 +464,7 @@ const restPluginsApi = overrides => ({
   ...overrides,
 })
 
-const pluginsCenter = h => descendants(h.render(pluginsPath, 'Plugins'))
-  .find(node => typeof node.props.onToggleRest === 'function')
+const restBuiltin = h => h.render(pluginsPath, 'Plugins').props.builtins.find(item => item.id === 'rest')
 
 test('built-in rest plugin toggle dispatches success only after backend persistence', async () => {
   let finish
@@ -455,14 +474,14 @@ test('built-in rest plugin toggle dispatches success only after backend persiste
   h.render(pluginsPath, 'Plugins')
   h.commit(pluginsPath)
   await flush()
-  const center = pluginsCenter(h)
-  assert.equal(typeof center.props.onToggleRest, 'function')
+  const rest = restBuiltin(h)
+  assert.equal(typeof rest.onToggle, 'function')
 
-  center.props.onToggleRest(false)
+  rest.onToggle(false)
   await flush()
   assert.equal(h.dispatched.length, 0, 'the switch does not broadcast success before persistence')
   assert.equal(h.toastCalls.length, 0)
-  assert.equal(pluginsCenter(h).props.restEnabled, true)
+  assert.equal(restBuiltin(h).enabled, true)
 
   finish()
   await flush()
@@ -470,6 +489,7 @@ test('built-in rest plugin toggle dispatches success only after backend persiste
     type: 'catrace:plugin-enabled-changed',
     detail: { id: 'rest', enabled: false },
   }])
+  assert.equal(restBuiltin(h).enabled, false)
   h.unmount(pluginsPath)
 })
 
@@ -480,11 +500,11 @@ test('built-in rest plugin toggle failure reports an error without broadcasting 
   h.render(pluginsPath, 'Plugins')
   h.commit(pluginsPath)
   await flush()
-  pluginsCenter(h).props.onToggleRest(false)
+  restBuiltin(h).onToggle(false)
   await flush()
 
   assert.equal(h.dispatched.length, 0)
-  assert.equal(pluginsCenter(h).props.restEnabled, true)
+  assert.equal(restBuiltin(h).enabled, true)
   assert.equal(h.toastCalls.length, 1)
   assert.equal(h.toastCalls[0][1], 'error')
   h.unmount(pluginsPath)
@@ -505,7 +525,7 @@ for (const changeBeforeRestore of [false, true]) {
       setFullscreenSettings: async () => {},
     })
     h.render(pluginsPath, 'Plugins'); h.commit(pluginsPath); await flush()
-    const settings = () => childOfType(h.render(pluginsPath, 'Plugins'), h.evaluate(settingsPath).RestSettings)
+    const settings = () => h.render(pluginsPath, 'Plugins').props.builtins.find((item) => item.id === 'rest').content
     settings().props.onUpdateFullscreen({ bg: '' })
     h.runTimers(); await flush()
     assert.equal(typeof finishRestore, 'function')

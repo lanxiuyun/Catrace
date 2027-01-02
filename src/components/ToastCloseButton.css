@@ -1,0 +1,52 @@
+.ct-toast-close {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ct-text-subtle);
+  cursor: pointer;
+}
+
+.ct-toast-close:hover {
+  background: var(--ct-error-soft);
+  color: var(--ct-error);
+}
+
+.ct-toast-close .close-icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.ct-toast-close .close-progress {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  pointer-events: none;
+  fill: none;
+  stroke: color-mix(in oklab, var(--ct-text-subtle) 42%, transparent);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ct-toast-close .close-progress circle {
+    stroke-dasharray: 100;
+    animation: ct-toast-ring-shrink var(--toast-auto-hide-ms, 8000ms) linear forwards;
+  }
+
+  .ct-toast-close [data-paused] circle {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes ct-toast-ring-shrink {
+  to { stroke-dashoffset: 100; }
+}

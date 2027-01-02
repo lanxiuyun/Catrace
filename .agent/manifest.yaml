@@ -79,6 +79,7 @@ features:
       - .agent/features/toast-window/README.md
       - .agent/features/toast-window/dedicated-card-renders-own-body-generic-template-must-exclude-it.md
       - .agent/features/toast-window/toast-卡片紧凑尺寸规范-和阴影防裁剪出血方案.md
+      - .agent/features/toast-window/全屏游戏时推迟Toast退出后补投.md
       - .agent/features/toast-window/连点测试与-bus-dedupe-限流策略-以及无限制堆叠待做.md
       - .agent/features/toast-window/外部插件toast卡热更新-generation缓存与reload顺序.md
       - .agent/features/toast-window/toast自动隐藏进度条-CSS动画与hover暂停必须同源.md
@@ -126,6 +127,13 @@ features:
       - water-reminder
       - reminder
       - input-monitoring
+  mobile-companion:
+    docs:
+      - .agent/features/mobile-companion/README.md
+    related:
+      - plugin-center
+      - toast-window
+      - reminder
   media-audio:
     docs:
       - .agent/features/media-audio/README.md

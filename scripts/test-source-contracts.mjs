@@ -73,6 +73,7 @@ function toastImportViolation(fileRel, target) {
   }
   if (!target.startsWith('src/components/') || !name.endsWith('ToastCard')) return null
   if (fileRel === 'src/app/pages/debug/SpecialDayPreview.tsx' && name === 'SpecialDayToastCard') return null
+  if (fileRel === 'src/app/pages/debug/MobileToastPreview.tsx' && name === 'MobileToastCard') return null
   return 'main-window pages must not import *ToastCard from components'
 }
 

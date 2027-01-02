@@ -6,6 +6,7 @@ import UpdateToastCard from '../../components/UpdateToastCard'
 import RestTimerToastCard from '../../components/RestTimerToastCard'
 import SdkToastCard from '../../components/SdkToastCard'
 import NotificationToastCard from '../../components/NotificationToastCard'
+import MobileToastCard from '../../components/MobileToastCard'
 import SpecialDayToastCard from '../../components/SpecialDayToastCard'
 import PluginHostCard from '../../components/PluginHostCard'
 import { isBuiltinKind, toastCardStyle, type ToastItem } from './toast/toastCard'
@@ -16,12 +17,14 @@ function CardContent({ item, controller }: { item: ToastItem; controller: ToastC
   const onClose = () => { void controller.handleClose(item) }
   if (item.kind === 'rest') return <RestToastCard
     title={item.title} body={item.body} isHovered={item.isHovered} onClose={onClose}
-    onSnooze={(minutes) => { void controller.handleSnooze(item, minutes) }}
-    onSkip={() => { void controller.handleSkip(item) }}
+    countdownKey={item.countdownKey}
+    onSnooze={item.testPreview ? undefined : (minutes) => { void controller.handleSnooze(item, minutes) }}
+    onSkip={item.testPreview ? undefined : () => { void controller.handleSkip(item) }}
   />
   if (item.kind === 'update') return <UpdateToastCard
     version={item.version} updateBody={item.updateBody} showUpdateBody={item.showUpdateBody}
     updateInstalling={item.updateInstalling} downloadProgress={item.downloadProgress}
+    testPreview={item.testPreview}
     onClose={onClose} onToggleDetails={() => controller.toggleUpdateDetails(item)}
     onResize={controller.resize.scheduleWindowResize}
     onInstall={(source) => { void controller.handleUpdateInstall(item, source) }}
@@ -36,9 +39,13 @@ function CardContent({ item, controller }: { item: ToastItem; controller: ToastC
   />
   if (item.kind === 'notification') return <NotificationToastCard
     appName={item.appName} icon={item.iconUrl} title={item.title} body={item.body}
+    countdownKey={item.countdownKey}
     isHovered={item.isHovered} actions={item.notificationActions} bodyAction={item.bodyClickable}
     onClose={onClose} onAction={(action) => { void controller.handleNotificationAction(item, action) }}
     onActivate={() => { void controller.activateNotification(item) }}
+  />
+  if (item.kind === 'mobile' && item.busEvent) return <MobileToastCard
+    event={item.busEvent} isHovered={item.isHovered} onClose={onClose}
   />
   if (item.busEvent && (item.pluginId || (!isBuiltinKind(item.kind) && item.kind !== 'sdk'))) {
     return <PluginHostCard event={item.busEvent} isHovered={item.isHovered}
@@ -48,6 +55,7 @@ function CardContent({ item, controller }: { item: ToastItem; controller: ToastC
   }
   if (item.kind === 'sdk' || !isBuiltinKind(item.kind)) return <SdkToastCard
     title={item.title} body={item.body} level={item.level} isHovered={item.isHovered}
+    countdownKey={item.countdownKey}
     sticky={!!item.sticky} progress={item.sdkProgress} actions={item.sdkActions}
     onClose={onClose} onAction={(actionId) => controller.handleSdkAction(item, actionId)}
   />
@@ -85,6 +93,7 @@ export default function ReminderToast() {
         const classes = ['toast-card']
         if (item.visible) classes.push('visible')
         if (item.leaving) classes.push('leaving')
+        if (item.kind === 'mobile') classes.push('toast-card-mobile')
         if (item.kind === 'update') classes.push('toast-card-update')
         if (item.kind === 'rest-timer') classes.push('toast-card-rest-timer')
         if (item.kind === 'sdk') classes.push('toast-card-sdk')

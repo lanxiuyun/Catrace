@@ -1,34 +1,23 @@
 name: ✨ 功能请求 / Feature Request
 description: "💡 有好想法？欢迎分享你的创意！ / Got a great idea? Share your creativity with us!"
 title: "[✨功能请求 / Feature Request]: "
-labels: ['enhancement']
+labels: ["enhancement"]
 body:
-  - type: input
-    id: problem
+  - type: textarea
+    id: "problem"
     attributes:
-      label: 🌈 你希望加入的功能
+      label: "🌈 你希望加入的功能"
       description: |-
         Feature You'd Like<br><br>
         请简要描述你希望添加或改进的功能。让我们一起把软件做得更好！<br>
         Briefly describe the feature you'd like to add or improve. Let's make the software even better together!
     validations:
-      required: false
-
-  - type: textarea
-    id: way-to-solve
-    attributes:
-      label: 🚀 理想的解决方案
-      description: |-
-        Ideal Solution<br><br>
-        你心中理想的解决方案是什么样的？请尽情发挥想象，不用担心技术细节！<br>
-        What does your perfect solution look like? Feel free to use your imagination - don't worry about technical details!
-    validations:
       required: true
 
   - type: textarea
-    id: instead
+    id: "instead"
     attributes:
-      label: 🤔 替代方案（可选）
+      label: "🤔 替代方案（可选）"
       description: |-
         Alternative Solutions (Optional)<br><br>
         如果你还有其他想法，也欢迎在这里补充。想法越多越好！<br>
@@ -36,22 +25,10 @@ body:
     validations:
       required: false
 
-  - type: input
-    id: "version"
-    attributes:
-      label: "🔢 当前应用版本号"
-      description: |-
-        Current App Version<br><br>
-        在设置页「软件版本」一栏查看，例如 26.9.24。<br>
-        Find it in Settings → Software version, e.g. 26.9.24.
-      placeholder: "26.9.24"
-    validations:
-      required: false
-
   - type: checkboxes
     id: "latest-version"
     attributes:
-      label: ✅ 最后确认
+      label: "✅ 最后确认"
       description: |-
         Final Step<br><br>
         在提交你的精彩想法前，请确认以下内容：<br>
