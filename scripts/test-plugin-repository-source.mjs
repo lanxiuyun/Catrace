@@ -14,6 +14,7 @@ const catalogModule = compile('../src/app/pages/plugins/usePluginCatalog.ts')
 const OFFICIAL = 'lanxiuyun/catrace-plugin'
 const CUSTOM = 'example/custom-plugins'
 const KEY = 'plugin_repository'
+const MIRROR_KEY = 'plugin_github_mirror'
 const CACHE_KEY = 'plugin_catalog_cache'
 const OLD_SHA = '1'.repeat(40)
 const NEW_SHA = '2'.repeat(40)
@@ -71,13 +72,14 @@ function reactHooks() {
   }
 }
 
-function harness(stored, cachedCatalog) {
+function harness(stored, cachedCatalog, storedMirror) {
   const hooks = reactHooks()
   const memory = new Map(stored === undefined ? [] : [[KEY, stored]])
+  if (storedMirror !== undefined) memory.set(MIRROR_KEY, storedMirror)
   if (cachedCatalog) memory.set(CACHE_KEY, cachedCatalog)
   const disk = new Map(memory)
   const state = {
-    memory, disk, lists: [], localLists: [], toggles: [], installs: [], updates: [], moduleReloads: [], storeCalls: [], toasts: [], errors: [], listeners: [],
+    memory, disk, lists: [], mirrorCalls: [], localLists: [], toggles: [], installs: [], updates: [], moduleReloads: [], storeCalls: [], toasts: [], errors: [], listeners: [],
     onList: async repository => catalog(repository),
     onLocalList: async () => [],
     onToggle: async () => {},
@@ -103,9 +105,10 @@ function harness(stored, cachedCatalog) {
       return state.onLocalList()
     },
     listExternalPlugins: async () => [],
-    listRepositoryPlugins: async repository => {
+    listRepositoryPlugins: async (repository, mirror) => {
       state.lists.push(repository)
-      return state.onList(repository)
+      state.mirrorCalls.push(mirror)
+      return state.onList(repository, mirror)
     },
     installRepositoryPlugin: async (...args) => {
       state.installs.push(args)
@@ -236,12 +239,14 @@ test('save failure retains old catalog and restores both in-memory and persisted
   const before = h.current.repository
   let attempts = 0
   h.state.onSave = async () => { if (++attempts === 1) throw new Error('disk full') }
-  await assert.rejects(h.current.changeSource(CUSTOM, false), /disk full/)
+  await assert.rejects(h.current.changeSource(CUSTOM, null), /disk full/)
   assert.equal(h.current.source, OFFICIAL)
   assert.equal(h.current.repository, before)
   assert.equal(h.current.sourceBusy, false)
   assert.equal(h.state.memory.get(KEY), OFFICIAL)
   assert.equal(h.state.disk.get(KEY), OFFICIAL)
+  assert.equal(h.state.memory.has(MIRROR_KEY), false)
+  assert.equal(h.state.disk.has(MIRROR_KEY), false)
   assert.deepEqual(h.state.storeCalls.filter(([action]) => action === 'save'), [['save', CUSTOM], ['save', OFFICIAL]])
   assert.equal(h.state.toasts.some(([message]) => message === 'pluginMarket.sourceSaved'), false)
 })
@@ -251,7 +256,7 @@ test('failed first-ever save deletes the new in-memory key rather than leaving a
   await h.mount()
   let attempts = 0
   h.state.onSave = async () => { if (++attempts === 1) throw new Error('cannot save') }
-  await assert.rejects(h.current.changeSource(CUSTOM, false), /cannot save/)
+  await assert.rejects(h.current.changeSource(CUSTOM, null), /cannot save/)
   assert.equal(h.state.memory.has(KEY), false)
   assert.equal(h.state.disk.has(KEY), false)
   assert.ok(h.state.storeCalls.some(([action, key]) => action === 'delete' && key === KEY))
@@ -262,7 +267,7 @@ test('even if rollback save also fails, in-memory source is restored and origina
   const h = harness(OFFICIAL)
   await h.mount()
   h.state.onSave = async () => { throw new Error('persistent save failure') }
-  await assert.rejects(h.current.changeSource(CUSTOM, false), /persistent save failure/)
+  await assert.rejects(h.current.changeSource(CUSTOM, null), /persistent save failure/)
   assert.equal(h.state.memory.get(KEY), OFFICIAL)
   assert.equal(h.state.disk.get(KEY), OFFICIAL)
   assert.equal(h.current.source, OFFICIAL)
@@ -288,7 +293,7 @@ for (const lateFailure of [false, true]) {
     h.state.onList = async repository => repository === OFFICIAL ? oldRequest.promise : catalog(repository, NEW_SHA)
     const refreshing = h.current.refreshRemote()
     await flush()
-    await h.current.changeSource(CUSTOM, false)
+    await h.current.changeSource(CUSTOM, null)
     if (lateFailure) oldRequest.reject(new Error('old source timeout'))
     else oldRequest.resolve(catalog(OFFICIAL, '3'.repeat(40)))
     await refreshing
@@ -305,14 +310,14 @@ test('install passes the catalog snapshot repository and commit explicitly', asy
   h.state.onList = async repository => catalog(repository, NEW_SHA)
   await h.mount()
   await h.current.install('timer')
-  assert.deepEqual(h.state.installs, [['timer', NEW_SHA, CUSTOM, false]])
+  assert.deepEqual(h.state.installs, [['timer', NEW_SHA, CUSTOM, null]])
 })
 
 test('an install callback captured before switching source cannot install from stale cards', async () => {
   const h = harness(OFFICIAL)
   await h.mount()
   const staleInstall = h.current.install
-  await h.current.changeSource(CUSTOM, false)
+  await h.current.changeSource(CUSTOM, null)
   await staleInstall('timer')
   assert.deepEqual(h.state.installs, [])
   assert.ok(h.state.toasts.some(([message, kind]) => message === 'pluginMarket.operationFailed' && kind === 'error'))
@@ -323,7 +328,7 @@ test('source validation holds the operation lock against install and another sou
   await h.mount()
   const validation = deferred()
   h.state.onList = async () => validation.promise
-  const switching = h.current.changeSource(CUSTOM, false)
+  const switching = h.current.changeSource(CUSTOM, null)
   await h.current.install('timer')
   await assert.rejects(h.current.changeSource('another/source'), /pluginMarket.sourceWait/)
   assert.deepEqual(h.state.installs, [])
@@ -331,7 +336,7 @@ test('source validation holds the operation lock against install and another sou
   validation.resolve(catalog(CUSTOM, NEW_SHA))
   await switching
   await h.current.install('timer')
-  assert.deepEqual(h.state.installs, [['timer', NEW_SHA, CUSTOM, false]])
+  assert.deepEqual(h.state.installs, [['timer', NEW_SHA, CUSTOM, null]])
 })
 
 test('installation holds the lock against source switches until it settles', async () => {
@@ -341,13 +346,13 @@ test('installation holds the lock against source switches until it settles', asy
   h.state.onInstall = async () => installing.promise
   const operation = h.current.install('timer')
   assert.equal(h.current.busyId, 'timer')
-  await assert.rejects(h.current.changeSource(CUSTOM, false), /pluginMarket.sourceWait/)
+  await assert.rejects(h.current.changeSource(CUSTOM, null), /pluginMarket.sourceWait/)
   assert.deepEqual(h.state.lists, [OFFICIAL])
   assert.equal(h.state.memory.get(KEY), OFFICIAL)
   installing.resolve({ id: 'timer', name: 'Timer' })
   await operation
   assert.equal(h.current.busyId, null)
-  await h.current.changeSource(CUSTOM, false)
+  await h.current.changeSource(CUSTOM, null)
   assert.equal(h.current.source, CUSTOM)
 })
 
@@ -364,7 +369,7 @@ test('update replaces the installed package from the same snapshot and reloads m
   h.state.onList = async repository => catalog(repository, NEW_SHA)
   await h.mount()
   assert.equal(await h.current.update('timer'), true)
-  assert.deepEqual(h.state.updates, [['timer', NEW_SHA, CUSTOM, false]])
+  assert.deepEqual(h.state.updates, [['timer', NEW_SHA, CUSTOM, null]])
   assert.equal(h.state.moduleReloads.length, 1)
   assert.equal(h.state.moduleReloads[0][0].force, true)
   assert.ok(h.state.toasts.some(([message]) => message === 'pluginMarket.updatedMessage'))
@@ -411,6 +416,106 @@ test('mirror rate limiting gets its own message instead of a generic failure', a
   await h.mount()
   assert.equal(h.current.remoteError, 'pluginMarket.sourceRateLimited')
   assert.equal(h.current.repository, null)
+})
+
+test('missing or invalid saved mirror settings default to disabled with the built-in site', async () => {
+  for (const stored of [undefined, null, false, {}, { enabled: true }, { enabled: true, site: 'http://bad' }, 'not a site']) {
+    const h = harness(OFFICIAL, undefined, stored)
+    const settings = await h.settings.readGithubMirror()
+    assert.equal(settings.enabled, false, `enabled for ${JSON.stringify(stored)}`)
+    assert.equal(settings.site, h.settings.DEFAULT_GITHUB_MIRROR_SITE)
+  }
+})
+
+test('mirror site input accepts bare host or https site root and rejects non-site values', () => {
+  const h = harness(OFFICIAL)
+  for (const input of ['gh-proxy.com', 'gh-proxy.com/', 'https://gh-proxy.com', 'https://gh-proxy.com/', '  HTTPS://GH-PROXY.COM/  ']) {
+    assert.equal(h.settings.normalizeMirrorSite(input), 'gh-proxy.com')
+  }
+  for (const input of [
+    '', '   ', 'http://gh-proxy.com', 'gh-proxy.com/mirror', 'gh-proxy.com?x=1', 'gh-proxy.com#frag',
+    'user@gh-proxy.com', 'localhost', '127.0.0.1', 'gh-proxy', 'gh-proxy..com', '-gh.com', 'gh-.com',
+    'gh-proxy.com:8443',
+  ]) {
+    assert.equal(h.settings.normalizeMirrorSite(input), null, `accepted ${JSON.stringify(input)}`)
+  }
+})
+
+test('legacy saved mirror boolean migrates to the default mirror site', async () => {
+  const h = harness(OFFICIAL, undefined, true)
+  const current = await h.mount()
+  assert.equal(current.mirror, h.settings.DEFAULT_GITHUB_MIRROR_SITE)
+  assert.equal(current.mirrorSite, h.settings.DEFAULT_GITHUB_MIRROR_SITE)
+  assert.deepEqual(h.state.mirrorCalls, [h.settings.DEFAULT_GITHUB_MIRROR_SITE])
+})
+
+test('saved custom mirror site is restored and passed to catalog, install and update', async () => {
+  const h = harness(OFFICIAL, undefined, { enabled: true, site: 'gh-proxy.org' })
+  h.state.onList = async repository => catalog(repository, NEW_SHA)
+  const current = await h.mount()
+  assert.equal(current.mirror, 'gh-proxy.org')
+  assert.equal(current.mirrorSite, 'gh-proxy.org')
+  assert.deepEqual(h.state.mirrorCalls, ['gh-proxy.org'])
+  await current.install('timer')
+  await current.update('timer')
+  assert.deepEqual(h.state.installs, [['timer', NEW_SHA, OFFICIAL, 'gh-proxy.org']])
+  assert.deepEqual(h.state.updates, [['timer', NEW_SHA, OFFICIAL, 'gh-proxy.org']])
+})
+
+test('switching to mirror acceleration saves the normalized site and official keeps it for next time', async () => {
+  const h = harness(OFFICIAL)
+  await h.mount()
+  await h.current.changeSource(OFFICIAL, 'https://gh-proxy.org/')
+  assert.equal(h.current.mirror, 'gh-proxy.org')
+  assert.equal(h.current.mirrorSite, 'gh-proxy.org')
+  assert.equal(h.state.mirrorCalls.at(-1), 'gh-proxy.org')
+  assert.equal(h.state.disk.get(MIRROR_KEY).enabled, true)
+  assert.equal(h.state.disk.get(MIRROR_KEY).site, 'gh-proxy.org')
+
+  await h.current.changeSource(OFFICIAL, null)
+  assert.equal(h.current.mirror, null)
+  assert.equal(h.current.mirrorSite, 'gh-proxy.org')
+  assert.equal(h.state.disk.get(MIRROR_KEY).enabled, false)
+  assert.equal(h.state.disk.get(MIRROR_KEY).site, 'gh-proxy.org')
+  await h.current.refreshRemote()
+  assert.equal(h.state.mirrorCalls.at(-1), null)
+
+  // 再次开启镜像加速时沿用上次保存的镜像站。
+  await h.current.changeSource(OFFICIAL, 'gh-proxy.org')
+  assert.equal(h.current.mirror, 'gh-proxy.org')
+  assert.equal(h.state.disk.get(MIRROR_KEY).enabled, true)
+  assert.equal(h.state.disk.get(MIRROR_KEY).site, 'gh-proxy.org')
+})
+
+test('invalid mirror site is rejected before validating the source or saving', async () => {
+  const h = harness(OFFICIAL)
+  await h.mount()
+  const listsBefore = h.state.lists.length
+  await assert.rejects(h.current.changeSource(OFFICIAL, 'http://gh-proxy.com'), /pluginMarket.mirrorSiteInvalid/)
+  assert.equal(h.state.lists.length, listsBefore)
+  assert.equal(h.current.mirror, null)
+  assert.equal(h.current.sourceBusy, false)
+  assert.equal(h.state.memory.has(MIRROR_KEY), false)
+})
+
+test('mirror validation failure retains old source and mirror without saving', async () => {
+  const h = harness(OFFICIAL)
+  await h.mount()
+  h.state.onList = async () => { throw new Error('repository request failed') }
+  await assert.rejects(h.current.changeSource(OFFICIAL, 'dead-mirror.example'), /repository request failed/)
+  assert.equal(h.current.mirror, null)
+  assert.equal(h.current.source, OFFICIAL)
+  assert.equal(h.current.sourceBusy, false)
+  assert.equal(h.state.memory.has(MIRROR_KEY), false)
+  assert.equal(h.state.disk.has(MIRROR_KEY), false)
+})
+
+test('custom repository sources never use a saved mirror route', async () => {
+  const h = harness(CUSTOM, undefined, { enabled: true, site: 'gh-proxy.org' })
+  const current = await h.mount()
+  assert.equal(current.mirror, null)
+  assert.equal(current.mirrorSite, 'gh-proxy.org')
+  assert.deepEqual(h.state.mirrorCalls, [null])
 })
 
 const pluginEntry = enabled => ({

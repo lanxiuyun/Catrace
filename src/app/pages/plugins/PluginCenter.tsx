@@ -406,7 +406,7 @@ export function PluginCenter({ builtins }: Props) {
                   <SearchField.ClearButton />
                 </SearchField.Group>
               </SearchField>
-              <PluginSourceSettings source={data.source} mirror={data.mirror} saving={data.sourceBusy} disabled={data.sourceBusy} onChange={data.changeSource} />
+              <PluginSourceSettings source={data.source} mirror={data.mirror} mirrorSite={data.mirrorSite} saving={data.sourceBusy} disabled={data.sourceBusy} onChange={data.changeSource} />
               <div className="ct-market-tool-group">
                 <Button variant="ghost" size="sm" className="ct-market-toolbar-btn" onClick={openDirectory}>
                   <FolderOpen size={15} aria-hidden="true" />

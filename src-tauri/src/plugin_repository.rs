@@ -1,5 +1,6 @@
-//! GitHub / Gitee plugin sources. User input only selects validated owner/repo path
-//! segments; every request still uses fixed HTTPS hosts and immutable commits.
+//! GitHub / Gitee plugin sources. User input selects validated owner/repo path
+//! segments and an optional GitHub mirror site; every request still uses fixed HTTPS
+//! endpoints (or the validated mirror site) and immutable commits.
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -11,9 +12,6 @@ use tauri::{AppHandle, Manager};
 use crate::plugins::{self, PluginInstallResult, PluginManager, PluginManifestFile};
 
 const DEFAULT_REPOSITORY: &str = "lanxiuyun/catrace-plugin";
-/// Third-party GitHub file proxy. Applied only to raw file and archive downloads,
-/// because the proxy forwards API requests with a shared, rate-limited GitHub token.
-const GITHUB_MIRROR_PREFIX: &str = "https://ghfast.top/";
 const MAX_JSON_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
 /// Per-file and total budget when a package is assembled from raw file downloads.
@@ -59,8 +57,9 @@ struct RepositorySource {
     provider: Provider,
     slug: String,
     name: String,
-    /// Route GitHub file downloads through `GITHUB_MIRROR_PREFIX`. API calls stay direct.
-    mirror: bool,
+    /// Validated mirror site host (e.g. `gh-proxy.com`) that prefixes GitHub raw file
+    /// and archive URLs. API calls stay direct; `None` downloads from GitHub directly.
+    mirror: Option<String>,
 }
 
 impl RepositorySource {
@@ -104,14 +103,18 @@ impl RepositorySource {
             provider,
             slug: format!("{owner}/{name}"),
             name: name.to_string(),
-            mirror: false,
+            mirror: None,
         })
     }
 
-    /// Enable the GitHub file mirror for GitHub sources; Gitee never needs it.
-    fn with_mirror(mut self, mirror: bool) -> Self {
-        self.mirror = mirror && self.provider == Provider::GitHub;
-        self
+    /// Route GitHub file downloads through a mirror site. Accepts a bare host
+    /// (`gh-proxy.com`) or an `https://` site root; Gitee never uses a mirror.
+    fn with_mirror(mut self, mirror: Option<&str>) -> Result<Self, String> {
+        self.mirror = match (self.provider, mirror) {
+            (Provider::GitHub, Some(site)) => Some(parse_mirror_site(site)?),
+            _ => None,
+        };
+        Ok(self)
     }
 
     fn format_error() -> String {
@@ -142,22 +145,24 @@ impl RepositorySource {
     /// Raw file endpoint without the trailing `/{commit}` segment.
     fn raw(&self) -> String {
         match self.provider {
-            Provider::GitHub if self.mirror => format!(
-                "{GITHUB_MIRROR_PREFIX}https://raw.githubusercontent.com/{}",
+            Provider::GitHub => self.mirrored(format!(
+                "https://raw.githubusercontent.com/{}",
                 self.slug
-            ),
-            Provider::GitHub => format!("https://raw.githubusercontent.com/{}", self.slug),
+            )),
             Provider::Gitee => format!("https://gitee.com/{}/raw", self.slug),
         }
     }
 
     fn archive(&self, commit: &str) -> String {
         match self.provider {
-            Provider::GitHub if self.mirror => format!(
-                "{GITHUB_MIRROR_PREFIX}https://github.com/{}/archive/{commit}.zip",
-                self.slug
-            ),
-            Provider::GitHub => format!("https://codeload.github.com/{}/zip/{commit}", self.slug),
+            // The mirror only accepts original GitHub URLs; direct downloads keep codeload.
+            Provider::GitHub => match &self.mirror {
+                Some(site) => format!(
+                    "https://{site}/https://github.com/{}/archive/{commit}.zip",
+                    self.slug
+                ),
+                None => format!("https://codeload.github.com/{}/zip/{commit}", self.slug),
+            },
             Provider::Gitee => {
                 format!(
                     "https://gitee.com/{}/repository/archive/{commit}.zip",
@@ -166,6 +171,49 @@ impl RepositorySource {
             }
         }
     }
+
+    /// Prefix-style proxy: `https://<mirror site>/` + the original GitHub URL.
+    fn mirrored(&self, url: String) -> String {
+        match &self.mirror {
+            Some(site) => format!("https://{site}/{url}"),
+            None => url,
+        }
+    }
+}
+
+/// Validate a mirror site typed by the user: a public HTTPS hostname
+/// (`gh-proxy.com`), optionally pasted as an `https://` site-root URL. The mirror is
+/// used as a URL prefix, so paths, ports, queries and credentials are rejected.
+fn parse_mirror_site(input: &str) -> Result<String, String> {
+    const INVALID: &str = "镜像站格式无效：只填写镜像站域名（例如 gh-proxy.com）。";
+    let normalized = input.trim().to_ascii_lowercase();
+    let host = if let Some(rest) = normalized.strip_prefix("https://") {
+        rest
+    } else if normalized.contains("://") {
+        return Err(INVALID.into());
+    } else {
+        normalized.as_str()
+    };
+    let host = host.strip_suffix('/').unwrap_or(host);
+    let labels: Vec<_> = host.split('.').collect();
+    let label_valid = |label: &str| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    };
+    let valid = !host.is_empty()
+        && host.len() <= 253
+        && labels.len() >= 2
+        && labels.iter().all(|label| label_valid(label))
+        && labels
+            .last()
+            .is_some_and(|tld| tld.bytes().any(|b| b.is_ascii_alphabetic()));
+    if !valid {
+        return Err(INVALID.into());
+    }
+    Ok(host.to_string())
 }
 
 fn github_owner_valid(owner: &str) -> bool {
@@ -306,17 +354,22 @@ fn validate_commit(commit: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn client() -> Result<reqwest::Client, String> {
+fn client(mirror_site: Option<&str>) -> Result<reqwest::Client, String> {
+    let mirror_site = mirror_site.map(str::to_string);
     reqwest::Client::builder()
         .user_agent("Catrace-Plugin-Center")
         .https_only(true)
         // GitHub serves files directly. Gitee answers raw/archive requests with a
         // redirect to its signed CDN (raw.giteeusercontent.com) or blazearchive URL,
-        // so follow only fixed repository hosts instead of arbitrary redirect targets.
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+        // so follow only fixed repository hosts (and the configured mirror site)
+        // instead of arbitrary redirect targets.
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() > 3 {
                 attempt.error("too many repository redirects")
-            } else if repository_redirect_allowed(attempt.url().host_str().unwrap_or_default()) {
+            } else if redirect_allowed(
+                attempt.url().host_str().unwrap_or_default(),
+                mirror_site.as_deref(),
+            ) {
                 attempt.follow()
             } else {
                 attempt.error("repository redirect to a disallowed host")
@@ -328,6 +381,11 @@ fn client() -> Result<reqwest::Client, String> {
         .map_err(|e| format!("create repository client: {e}"))
 }
 
+fn redirect_allowed(host: &str, mirror_site: Option<&str>) -> bool {
+    repository_redirect_allowed(host)
+        || mirror_site.is_some_and(|site| host.eq_ignore_ascii_case(site))
+}
+
 fn repository_redirect_allowed(host: &str) -> bool {
     matches!(
         host,
@@ -337,7 +395,6 @@ fn repository_redirect_allowed(host: &str) -> bool {
             | "codeload.github.com"
             | "gitee.com"
             | "raw.giteeusercontent.com"
-            | "ghfast.top"
     )
 }
 
@@ -629,20 +686,24 @@ fn retryable_repository_error(error: &str) -> bool {
 pub async fn list_repository_plugins(
     window: tauri::WebviewWindow,
     repository: Option<String>,
-    mirror: Option<bool>,
+    mirror: Option<String>,
 ) -> Result<RepositoryCatalog, String> {
     plugins::ensure_management_window(&window)?;
     let repository =
-        RepositorySource::parse(repository.as_deref())?.with_mirror(mirror.unwrap_or(false));
+        RepositorySource::parse(repository.as_deref())?.with_mirror(mirror.as_deref())?;
     current_catalog(&repository).await
 }
 
 async fn current_catalog(repository: &RepositorySource) -> Result<RepositoryCatalog, String> {
-    let client = client()?;
+    let client = client(repository.mirror.as_deref())?;
     let commit = fetch_head_commit(&client, repository).await?;
     // 仓库 commit 没变时直接复用上次目录：一次目录读取要拉每个插件的 manifest（官方源约 20 个），
     // 镜像线路和免认证接口都很容易被这些重复请求打成 429。
-    let key = format!("{}|{}", repository.canonical(), repository.mirror);
+    let key = format!(
+        "{}|{}",
+        repository.canonical(),
+        repository.mirror.as_deref().unwrap_or_default()
+    );
     if let Some(cached) = catalog_cache()
         .lock()
         .ok()
@@ -660,7 +721,7 @@ async fn current_catalog(repository: &RepositorySource) -> Result<RepositoryCata
     Ok(catalog)
 }
 
-/// 进程内目录缓存，按「仓库 + 是否走镜像」区分；进程重启后由前端 Store 缓存兜底。
+/// 进程内目录缓存，按「仓库 + 镜像站」区分；进程重启后由前端 Store 缓存兜底。
 fn catalog_cache() -> &'static Mutex<HashMap<String, RepositoryCatalog>> {
     static CACHE: OnceLock<Mutex<HashMap<String, RepositoryCatalog>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
@@ -700,7 +761,7 @@ pub async fn install_repository_plugin(
     id: String,
     commit: String,
     repository: Option<String>,
-    mirror: Option<bool>,
+    mirror: Option<String>,
 ) -> Result<PluginInstallResult, String> {
     install_from_repository(app, window, id, commit, repository, mirror, false).await
 }
@@ -713,7 +774,7 @@ pub async fn update_repository_plugin(
     id: String,
     commit: String,
     repository: Option<String>,
-    mirror: Option<bool>,
+    mirror: Option<String>,
 ) -> Result<PluginInstallResult, String> {
     install_from_repository(app, window, id, commit, repository, mirror, true).await
 }
@@ -726,12 +787,12 @@ async fn install_from_repository(
     id: String,
     commit: String,
     repository: Option<String>,
-    mirror: Option<bool>,
+    mirror: Option<String>,
     replace: bool,
 ) -> Result<PluginInstallResult, String> {
     plugins::ensure_management_window(&window)?;
     let repository =
-        RepositorySource::parse(repository.as_deref())?.with_mirror(mirror.unwrap_or(false));
+        RepositorySource::parse(repository.as_deref())?.with_mirror(mirror.as_deref())?;
     plugins::validate_id(&id)?;
     let source = InstalledPluginSource::new(&repository, &commit)?;
     let commit = source.commit.clone();
@@ -741,7 +802,7 @@ async fn install_from_repository(
     } else {
         ensure_not_installed(&root, &id)?;
     }
-    let client = client()?;
+    let client = client(repository.mirror.as_deref())?;
     if !repository_tree(&client, &repository, &commit)
         .await?
         .contains(&id)
@@ -1093,7 +1154,6 @@ mod tests {
             "codeload.github.com",
             "gitee.com",
             "raw.giteeusercontent.com",
-            "ghfast.top",
         ] {
             assert!(repository_redirect_allowed(host), "blocked {host}");
         }
@@ -1103,10 +1163,49 @@ mod tests {
     }
 
     #[test]
+    fn configured_mirror_host_may_redirect_but_other_hosts_may_not() {
+        assert!(redirect_allowed("gh-proxy.com", Some("gh-proxy.com")));
+        assert!(!redirect_allowed("cdn.example.com", Some("gh-proxy.com")));
+        assert!(!redirect_allowed("gh-proxy.com", None));
+    }
+
+    #[test]
+    fn mirror_site_accepts_bare_host_and_https_site_root() {
+        for input in [
+            "gh-proxy.com",
+            "gh-proxy.com/",
+            "https://gh-proxy.com",
+            "https://gh-proxy.com/",
+            "  HTTPS://GH-PROXY.COM/  ",
+        ] {
+            assert_eq!(parse_mirror_site(input).unwrap(), "gh-proxy.com");
+        }
+        for input in [
+            "",
+            "   ",
+            "http://gh-proxy.com",
+            "gh-proxy.com/mirror",
+            "gh-proxy.com?x=1",
+            "gh-proxy.com#frag",
+            "user@gh-proxy.com",
+            "localhost",
+            "127.0.0.1",
+            "gh-proxy",
+            "gh-proxy..com",
+            "-gh.com",
+            "gh-.com",
+            "gh-proxy.com:8443",
+        ] {
+            assert!(parse_mirror_site(input).is_err(), "accepted {input}");
+        }
+    }
+
+    #[test]
     fn github_mirror_rewrites_file_downloads_but_not_api_calls() {
         let source = RepositorySource::parse(Some("owner/my_plugins"))
             .unwrap()
-            .with_mirror(true);
+            .with_mirror(Some("https://gh-proxy.org/"))
+            .unwrap();
         assert_eq!(
             source.api(),
             "https://api.github.com/repos/owner/my_plugins"
@@ -1117,16 +1216,19 @@ mod tests {
         );
         assert_eq!(
             source.raw(),
-            "https://ghfast.top/https://raw.githubusercontent.com/owner/my_plugins"
+            "https://gh-proxy.org/https://raw.githubusercontent.com/owner/my_plugins"
         );
         assert_eq!(
             source.archive(COMMIT),
-            format!("https://ghfast.top/https://github.com/owner/my_plugins/archive/{COMMIT}.zip")
+            format!("https://gh-proxy.org/https://github.com/owner/my_plugins/archive/{COMMIT}.zip")
         );
+        assert_eq!(source.mirror.as_deref(), Some("gh-proxy.org"));
 
         let gitee = RepositorySource::parse(Some("https://gitee.com/owner/my_plugins"))
             .unwrap()
-            .with_mirror(true);
+            .with_mirror(Some("gh-proxy.org"))
+            .unwrap();
+        assert_eq!(gitee.mirror, None);
         assert_eq!(gitee.raw(), "https://gitee.com/owner/my_plugins/raw");
         assert_eq!(
             gitee.archive(COMMIT),
@@ -1274,15 +1376,21 @@ mod tests {
         smoke_official_repository(RepositorySource::parse(None).unwrap()).await;
     }
 
-    /// Same catalog and archive flow through the GitHub file mirror (`ghfast.top`).
+    /// Same catalog and archive flow through a user-configurable GitHub mirror site.
     #[tokio::test]
-    #[ignore = "uses ghfast.top and the real public GitHub repository"]
+    #[ignore = "uses gh-proxy.com and the real public GitHub repository"]
     async fn mirrored_github_repository_catalog_and_archive_smoke() {
-        smoke_official_repository(RepositorySource::parse(None).unwrap().with_mirror(true)).await;
+        smoke_official_repository(
+            RepositorySource::parse(None)
+                .unwrap()
+                .with_mirror(Some("gh-proxy.com"))
+                .unwrap(),
+        )
+        .await;
     }
 
     async fn smoke_official_repository(repository: RepositorySource) {
-        let label = if repository.mirror {
+        let label = if repository.mirror.is_some() {
             "Mirrored GitHub"
         } else {
             "GitHub"
@@ -1291,7 +1399,7 @@ mod tests {
         assert_eq!(catalog.repository, DEFAULT_REPOSITORY);
         let timer = catalog.plugins.iter().find(|p| p.id == "timer").unwrap();
         assert!(timer.has_background);
-        let client = client().unwrap();
+        let client = client(repository.mirror.as_deref()).unwrap();
         let bytes = fetch_bytes(
             &client,
             &repository.archive(&catalog.commit),
@@ -1332,7 +1440,7 @@ mod tests {
             "https://gitee.com/lanxiuyun/catrace-plugin"
         );
         let timer = catalog.plugins.iter().find(|p| p.id == "timer").unwrap();
-        let client = client().unwrap();
+        let client = client(None).unwrap();
         let work = TempDir::new();
         let package = work.0.join("package");
         fs::create_dir(&package).unwrap();

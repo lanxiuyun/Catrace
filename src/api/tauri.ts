@@ -675,23 +675,24 @@ export interface RepositoryPluginCatalog {
   plugins: RepositoryPluginInfo[]
 }
 
-/** Validate a public GitHub or Gitee repository and read plugins at its default-branch HEAD. */
+/** Validate a public GitHub or Gitee repository and read plugins at its default-branch HEAD.
+ * `mirror` is a validated GitHub mirror site host (e.g. `gh-proxy.com`) or null for a direct download. */
 export async function listRepositoryPlugins(
-  repository = DEFAULT_PLUGIN_REPOSITORY, mirror = false,
+  repository = DEFAULT_PLUGIN_REPOSITORY, mirror: string | null = null,
 ): Promise<RepositoryPluginCatalog> {
   return invoke('list_repository_plugins', { repository, mirror })
 }
 
 /** Pin both source and commit, even if the selected source changes later. */
 export async function installRepositoryPlugin(
-  id: string, commit: string, repository = DEFAULT_PLUGIN_REPOSITORY, mirror = false,
+  id: string, commit: string, repository = DEFAULT_PLUGIN_REPOSITORY, mirror: string | null = null,
 ): Promise<PluginInstallResult> {
   return invoke('install_repository_plugin', { id, commit, repository, mirror })
 }
 
 /** Replace an installed plugin with the repository snapshot; settings and enabled state are kept. */
 export async function updateRepositoryPlugin(
-  id: string, commit: string, repository = DEFAULT_PLUGIN_REPOSITORY, mirror = false,
+  id: string, commit: string, repository = DEFAULT_PLUGIN_REPOSITORY, mirror: string | null = null,
 ): Promise<PluginInstallResult> {
   return invoke('update_repository_plugin', { id, commit, repository, mirror })
 }

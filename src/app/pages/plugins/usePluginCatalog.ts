@@ -8,7 +8,7 @@ import {
 import { loadExternalPlugins } from '../../../plugins/loadExternalPlugins'
 import { useT } from '../../i18n'
 import { showToast } from '../../ui/toast'
-import { readPluginCatalogCache, readGithubMirror, readPluginRepository, savePluginCatalogCache, savePluginRepository } from './pluginRepositorySource'
+import { DEFAULT_GITHUB_MIRROR_SITE, normalizeMirrorSite, readPluginCatalogCache, readGithubMirror, readPluginRepository, savePluginCatalogCache, savePluginRepository } from './pluginRepositorySource'
 
 /** 自动刷新目录的最小间隔；手动刷新和切换插件源不受限制。 */
 const CATALOG_REFRESH_INTERVAL_MS = 5 * 60_000
@@ -18,7 +18,8 @@ export function usePluginCatalog() {
   const [installed, setInstalled] = useState<PluginCatalogEntry[]>([])
   const [repository, setRepository] = useState<RepositoryPluginCatalog | null>(null)
   const [source, setSource] = useState(DEFAULT_PLUGIN_REPOSITORY)
-  const [mirror, setMirrorState] = useState(false)
+  const [mirror, setMirrorState] = useState<string | null>(null)
+  const [mirrorSite, setMirrorSiteState] = useState(DEFAULT_GITHUB_MIRROR_SITE)
   const [sourceBusy, setSourceBusy] = useState(false)
   const [loadingLocal, setLoadingLocal] = useState(true)
   const [loadingRemote, setLoadingRemote] = useState(true)
@@ -29,7 +30,7 @@ export function usePluginCatalog() {
   const [remoteError, setRemoteError] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
   const sourceRef = useRef<string | null>(null)
-  const mirrorRef = useRef(false)
+  const mirrorRef = useRef<string | null>(null)
   const operation = useRef(false)
   const mounted = useRef(true)
   const localRequest = useRef(0)
@@ -107,7 +108,7 @@ export function usePluginCatalog() {
       sourceRef.current = currentSource
       setSource(currentSource)
       // Legacy custom repositories must not silently retain the third-party mirror route.
-      mirrorRef.current = currentSource === DEFAULT_PLUGIN_REPOSITORY && mirrorRef.current
+      if (currentSource !== DEFAULT_PLUGIN_REPOSITORY) mirrorRef.current = null
       setMirrorState(mirrorRef.current)
       const result = await listRepositoryPlugins(currentSource, mirrorRef.current)
       if (!mounted.current || request !== remoteRequest.current) return
@@ -131,10 +132,11 @@ export function usePluginCatalog() {
     mounted.current = true
     void refreshLocal()
     void (async () => {
-      const savedMirror = await readGithubMirror().catch(() => false)
+      const savedMirror = await readGithubMirror().catch(() => ({ enabled: false, site: DEFAULT_GITHUB_MIRROR_SITE }))
       if (!mounted.current) return
-      mirrorRef.current = savedMirror
-      setMirrorState(savedMirror)
+      mirrorRef.current = savedMirror.enabled ? savedMirror.site : null
+      setMirrorState(mirrorRef.current)
+      setMirrorSiteState(savedMirror.site)
       // 先用上次成功的目录让「已安装」卡片的版本和更新提示立刻出现，再照常后台刷新。
       const savedSource = await readPluginRepository().catch(() => DEFAULT_PLUGIN_REPOSITORY)
       if (!mounted.current) return
@@ -170,22 +172,28 @@ export function usePluginCatalog() {
     }
   }, [refreshLocal, refreshRemote])
 
-  const changeSource = async (input: string, nextMirror: boolean) => {
+  const changeSource = async (input: string, nextMirror: string | null = null) => {
     if (operation.current) throw new Error(t('pluginMarket.sourceWait'))
+    let mirrorSite: string | null = null
+    if (nextMirror !== null) {
+      mirrorSite = normalizeMirrorSite(nextMirror)
+      if (!mirrorSite) throw new Error(t('pluginMarket.mirrorSiteInvalid'))
+    }
     operation.current = true
     setSourceBusy(true)
     // Invalidate an older refresh before validation, even if its response arrives late.
     ++remoteRequest.current
     setLoadingRemote(false)
     try {
-      const result = await listRepositoryPlugins(input.trim(), nextMirror)
+      const result = await listRepositoryPlugins(input.trim(), mirrorSite)
       if (!mounted.current) return
-      await savePluginRepository(result.repository, nextMirror)
+      await savePluginRepository(result.repository, mirrorSite)
       sourceRef.current = result.repository
-      mirrorRef.current = nextMirror
+      mirrorRef.current = mirrorSite
+      if (mirrorSite !== null) setMirrorSiteState(mirrorSite)
       if (!mounted.current) return
       setSource(result.repository)
-      setMirrorState(nextMirror)
+      setMirrorState(mirrorSite)
       setRepository(result)
       setRemoteError('')
       void savePluginCatalogCache(result)
@@ -259,7 +267,7 @@ export function usePluginCatalog() {
   })
 
   return {
-    installed, repository, source, mirror, sourceBusy, changeSource,
+    installed, repository, source, mirror, mirrorSite, sourceBusy, changeSource,
     loadingLocal, loadingRemote, reloadingLocal, localError, remoteError,
     busyId, refreshLocal, reloadLocal, refreshRemote, install, update, toggle, uninstall,
   }

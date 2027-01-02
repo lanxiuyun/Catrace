@@ -48,9 +48,9 @@ React 主窗中的插件管理页：**已安装 / 发现 + 整页详情**。默�
 ## 单仓库插件源
 
 - 支持 GitHub 的 `owner/repo`、GitHub / Gitee 公开仓库 URL（可带 `.git`），仅默认分支。不支持任意主机、私有 token、分支或子目录 URL。GitHub 规范值为 `owner/repo`，Gitee 为完整 URL。
-- 仓库按 `<插件ID>/manifest.json` 组织。目录验证成功后，一次保存 Store 的 `plugin_repository` / `plugin_github_mirror`；保存失败回滚内存与持久化值，保持当前源和目录。
+- 仓库按 `<插件ID>/manifest.json` 组织。目录验证成功后，一次保存 Store 的 `plugin_repository` / `plugin_github_mirror`；保存失败回滚内存与持久化值，保持当前源和目录。`plugin_github_mirror` 存 `{ enabled, site }`（关闭镜像时保留上次 `site` 供回填）；旧版布尔值 `true` 读取时迁移为默认镜像站 `gh-proxy.com`。
 - 「插件源」提供官方 GitHub、GitHub 镜像加速、自定义地址。官方 / 加速均指向 `lanxiuyun/catrace-plugin`，选择即验证；自定义按回车验证，不隐式继承第三方镜像。Gitee 作为自定义源使用。
-- 镜像只影响 raw 文件与归档传输，走 `https://ghfast.top/`；commit / tree API 仍直连 GitHub。需告知用户内容经过第三方代理，镜像不能解决 API 不可达。
+- 「GitHub 镜像加速」下方带镜像站输入框：只填镜像站域名（如 `gh-proxy.com`，也接受粘贴 `https://gh-proxy.com/`），无需填完整链接；改完按回车验证并切换。前后端都校验只允许 https 站点根域名（拒绝路径、端口、账号、http），只影响 raw 文件与归档传输，走 `https://<site>/<原始 GitHub URL>`；commit / tree API 仍直连 GitHub。需告知用户内容经过第三方代理，镜像不能解决 API 不可达。
 - 安装传递目录返回的 `repository + commit`，不重新解析浮动分支；源切换 / 刷新时，迟到响应不能覆盖新列表。安装前写 `.catrace-source.json`，详情显示真实来源与快照，未知来源保持未知。
 - 同 ID 已安装时不覆盖（安装路径）；升级走单独的更新命令，覆盖文件但保留配置与启用状态。来源不同显示例外状态，管理已有本机安装。
 - GitHub 用 commit / tree API、raw 与 codeload 端点；Gitee 用固定 API / raw 端点，仅允许指定主机的重定向，最多 3 跳。
