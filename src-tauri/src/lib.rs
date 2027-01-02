@@ -160,6 +160,19 @@ pub struct ActivityState {
     pub screen: activity::ScreenState,
 }
 
+/// 本机此刻是否正在使用（`getNow` 口径）：最近一次 idle 活跃样本 3 秒内有效，
+/// 再结合媒体快照、屏幕状态与当前全屏休息窗口。WebView 插件、sidecar 插件和
+/// 手机通知「仅活跃时提醒」共用同一口径，不等待分钟累计 15 秒。
+pub(crate) fn now_active_at(state: &ActivityState, fullscreen_active: bool, now: Instant) -> bool {
+    let input_active = activity::input_is_active_now(state.last_active_sample_at, now);
+    activity::resolve_now_active(
+        input_active,
+        state.media_active_snapshot,
+        state.screen.active(),
+        fullscreen_active,
+    )
+}
+
 /// 轻量活跃快照，供休息计时卡片每 2 秒轮询使用。
 /// 只读活跃秒数、媒体快照、屏幕与全屏状态，避免会话枚举开销。
 #[derive(serde::Serialize)]
@@ -1113,14 +1126,17 @@ pub fn run() {
             let mobile_bus = app.state::<crate::bus::EventBus>().inner().clone();
             let mobile_activity_db = db.clone();
             let mobile_active_state = state.clone();
+            let mobile_active_app = app.app_handle().clone();
             let mobile_state = mobile_bridge::BridgeInner::new(
                 db.clone(),
                 mobile_bridge::tauri_config_store(app.app_handle().clone()),
                 mobile_bridge::bus_publisher(mobile_bus, app.app_handle().clone()),
                 Arc::new(move || mobile_bridge::record_phone_activity(&mobile_activity_db)),
                 Arc::new(move || {
+                    let fullscreen_active =
+                        window_manager::is_fullscreen_reminder_open(&mobile_active_app);
                     let guard = mobile_active_state.lock().unwrap_or_else(|e| e.into_inner());
-                    guard.active_seconds > 0 || guard.screen.active() == Some(true)
+                    now_active_at(&guard, fullscreen_active, Instant::now())
                 }),
             );
             app.manage(mobile_state);
@@ -1514,7 +1530,10 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{next_fullscreen_seconds, validate_fullscreen_settings};
+    use super::{
+        next_fullscreen_seconds, now_active_at, validate_fullscreen_settings, ActivityState,
+    };
+    use std::time::{Duration, Instant};
 
     #[test]
     fn fullscreen_settings_accepts_supported_values() {
@@ -1566,5 +1585,29 @@ mod tests {
         assert_eq!(next_fullscreen_seconds(58, true), 60);
         assert_eq!(next_fullscreen_seconds(60, true), 60);
         assert_eq!(next_fullscreen_seconds(u32::MAX, true), 60);
+    }
+
+    #[test]
+    fn now_active_requires_a_recent_input_sample_not_minute_accumulation() {
+        let now = Instant::now();
+        let mut state = ActivityState {
+            active_seconds: 30,
+            ..Default::default()
+        };
+        assert!(!now_active_at(&state, false, now));
+        state.last_active_sample_at = Some(now - Duration::from_secs(2));
+        assert!(now_active_at(&state, false, now));
+        assert!(!now_active_at(&state, true, now), "fullscreen reminder forces rest");
+        assert!(!now_active_at(&state, false, now + Duration::from_secs(4)));
+    }
+
+    #[test]
+    fn now_active_can_come_from_media_snapshot() {
+        let state = ActivityState {
+            media_active_snapshot: true,
+            ..Default::default()
+        };
+        assert!(now_active_at(&state, false, Instant::now()));
+        assert!(!now_active_at(&state, true, Instant::now()));
     }
 }

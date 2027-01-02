@@ -232,16 +232,7 @@ pub fn plugin_api_get_activity_now(
     require_plugin_api(&window, &plugins, &plugin_id)?;
     let fullscreen_active = crate::window_manager::is_fullscreen_reminder_open(window.app_handle());
     let state = activity.lock().map_err(|e| e.to_string())?;
-    let input_active = crate::activity::input_is_active_now(
-        state.last_active_sample_at,
-        Instant::now(),
-    );
-    let active = crate::activity::resolve_now_active(
-        input_active,
-        state.media_active_snapshot,
-        state.screen.active(),
-        fullscreen_active,
-    );
+    let active = crate::now_active_at(&state, fullscreen_active, Instant::now());
     Ok(build_activity_snapshot(active, &state, fullscreen_active))
 }
 
