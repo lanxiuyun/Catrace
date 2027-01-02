@@ -26,8 +26,8 @@ import ts from 'typescript'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const EXPECTED_IDS = [
-  'agent-notify', 'bt-music', 'dota2-typewriter', 'dsh-chat', 'github-notify',
-  'heatmap', 'linuxdo-notify', 'napcat-qq', 'notify-demo', 'pastedrop',
+  'agent-notify', 'bt-music', 'dsh-chat', 'github-notify',
+  'heatmap', 'napcat-qq', 'notify-demo', 'pastedrop',
   'pywechat-reply', 'sidecar-echo', 'smsforwarder-notify', 'timer', 'wecom-todo',
 ].sort()
 const sourceFlag = process.argv.find((arg) => arg.startsWith('--plugin-source='))
@@ -443,14 +443,14 @@ test('all external plugin packages use the React contract', { skip: SOURCE ? fal
           await close.props.onClick(clickEvent())
           assert.ok(callbacks.some(([kind]) => kind === 'close'), `${id}: rendered close control did not call onClose`)
         }
-        const genericActions = ['timer', 'github-notify', 'linuxdo-notify', 'wecom-todo', 'sidecar-echo']
+        const genericActions = ['timer', 'github-notify', 'wecom-todo', 'sidecar-echo']
         if (genericActions.includes(id)) {
           const action = actionNode(captured.nodes, 'Contract action')
           assert.ok(action, `${id}: event action should remain visible`)
           await action.props.onClick(clickEvent())
           assert.ok(callbacks.some(([kind, actionId]) => kind === 'action' && actionId === 'contract-action'), `${id}: event action id was not forwarded`)
         }
-        const fixedAction = id === 'bt-music' ? ['启动程序', 'open-player'] : id === 'dota2-typewriter' ? ['开始', 'start'] : null
+        const fixedAction = id === 'bt-music' ? ['启动程序', 'open-player'] : null
         if (fixedAction) {
           const action = actionNode(captured.nodes, fixedAction[0])
           assert.ok(action, `${id}: primary action is missing`)

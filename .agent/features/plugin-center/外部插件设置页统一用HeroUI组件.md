@@ -20,7 +20,7 @@ globalThis.__CATRACE_HEROUI__ ??= HeroUI
 | 状态 | 插件 |
 |---|---|
 | 设置页已改 HeroUI | agent-notify、dsh-chat、github-notify、pastedrop、smsforwarder-notify |
-| 仍走 Radix / 手写控件 | timer、bt-music、heatmap、wecom-todo、linuxdo-notify、napcat-qq、pywechat-reply、sidecar-echo、notify-demo、dota2-typewriter |
+| 仍走 Radix / 手写控件 | timer、bt-music、heatmap、wecom-todo、napcat-qq、pywechat-reply、sidecar-echo、notify-demo |
 | Toast 卡片（`ui.mjs`） | 本次不动，仍走 Radix 或自绘 |
 
 新插件、以及后续迁移的插件设置页统一按 catrace-plugin 仓库的 `.agent/features/shared-ui/hero-ui-settings.md` 写。
