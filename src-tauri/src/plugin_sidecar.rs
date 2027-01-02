@@ -1059,16 +1059,7 @@ fn sidecar_activity_result(
     let fullscreen_active = crate::window_manager::is_fullscreen_reminder_open(app);
     let active = if now_mode {
         let state = activity.lock().map_err(|e| e.to_string())?;
-        let input_active = crate::activity::input_is_active_now(
-            state.last_active_sample_at,
-            std::time::Instant::now(),
-        );
-        crate::activity::resolve_now_active(
-            input_active,
-            state.media_active_snapshot,
-            state.screen.active(),
-            fullscreen_active,
-        )
+        crate::now_active_at(&state, fullscreen_active, std::time::Instant::now())
     } else {
         let db = app.state::<crate::db::Db>();
         let sources = db
