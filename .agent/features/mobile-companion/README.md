@@ -10,7 +10,7 @@
 - 启停：插件中心开关调用 `set_mobile_bridge_enabled`，持久化 `plugin_config:mobile.enabled`（默认 `true`）。关闭时停止监听、清除手机屏幕状态并停活跃上报；重新打开时按当前端口重新监听。
 - 设置页内容：对齐 SmsForwarder 通知插件的卡片体验，去掉 Webhook 式配对教程与常驻大表单。
   - 设备：服务状态/刷新、附近设备搜索与发起配对、已配对设备（在线/屏幕亮灭/最近时间）、测试通知。设置页每 2 秒轮询状态，手机确认邀请后自动清掉等待提示并刷新设备列表；邀请 120 秒过期也会自动提示。
-  - 通知规则：卡片停留时间（秒，0=不自动关）、仅活跃时提醒、屏蔽的应用、屏蔽的标题、聊天小窗应用、清空聊天记录。
+  - 通知规则：卡片停留时间（秒，0=不自动关）、仅在使用电脑时提醒、屏蔽的应用、屏蔽的标题、聊天小窗应用、清空聊天记录。
   - 测试：弹测试卡（插件停用时禁用）。
   - 高级（常驻显示）：电脑名称、监听端口与保存、配对令牌显示/复制/重新生成、按本机 IPv4 生成的配对链接与复制兜底。
 - 配对（双向确认，无需输入配对码，请求/邀请 120 秒过期）：
@@ -24,7 +24,7 @@
   - 验证码短卡：`extract_otp` 识别「验证码 / 校验码 / 动态码 / OTP」等关键词附近的 4–8 位数字（正文优先，标题含关键词时可取正文独立数字），`notice_kind="otp"`、`payload.otp`；卡片突出显示验证码并提供「复制验证码」，不显示回复输入框，自动隐藏仍按 `card_duration_sec`（0 则 sticky）。
   - 聊天小窗：命中 `chat_apps`（按应用名或包名）且非验证码的通知按 `device_id + package_name + title` 合并为同一线程，`dedupe_key=mobile:thread:<device>:<package>:<title>`、`notice_kind="chat"`；后台上报消息追加到 SQLite settings `mobile_chat_threads`（每线程上限 200 条、最多 50 个线程；按通知 id 去重），payload 带最近 20 条 `messages`、`thread_key`、`thread_count`、`has_more`；卡片渲染气泡与 5 分钟时间分隔，往上滚或点「加载更早消息」调 `get_mobile_thread_messages(threadKey, beforeId, limit)` 分页加载本机历史；最新消息可回复时保留回复输入框。
   - 屏蔽过滤：发布前按 `blocked_apps`（应用名/包名，忽略大小写）与 `blocked_titles`（标题包含关键词）丢弃通知；卡片底部提供「屏蔽此应用」「屏蔽这个标题」动作，调用 `block_mobile_app` / `block_mobile_title` 持久化并关闭当前卡片（测试卡不显示）。
-  - 仅活跃时提醒：`only_push_when_active=true` 且本机此刻不活跃时，通知进入内存队列（不发布卡片）；后台 flusher 每 300ms 及设置保存时检查，电脑恢复此刻活跃或关闭该选项后按序补推。此刻活跃与插件 `getNow()` 同一口径（`now_active_at`：最近一次 2 秒 idle 活跃样本 3 秒内有效，再结合最近一次分钟结算的媒体快照、当前屏幕状态与当前全屏休息窗口），不再用「当前分钟累计活跃秒数 > 0」代替，避免这一分钟前段活跃、后段离开时误判为在座。
+  - 仅在使用电脑时提醒：`only_push_when_active=true` 且本机此刻不活跃时，通知进入内存队列（不发布卡片）；后台 flusher 每 300ms 及设置保存时检查，电脑恢复此刻活跃或关闭该选项后按序补推。此刻活跃与插件 `getNow()` 同一口径（`now_active_at`：最近一次 2 秒 idle 活跃样本 3 秒内有效，再结合最近一次分钟结算的媒体快照、当前屏幕状态与当前全屏休息窗口），不再用「当前分钟累计活跃秒数 > 0」代替，避免这一分钟前段活跃、后段离开时误判为在座。
 - 活跃（实时）：手机 `presence` 的 `screenOn=true` 立即记一次来源观测；只要有设备亮屏且插件启用，后台 ticker 每 30 秒再报一次，跨分钟不漏；全部熄屏、插件停用或禁用即停（不把离线当休息）。来源写为 `plugin.mobile.phone`，复用 `activity.rs` 的 `plugin.*` 正向证据融合规则。
 - 活跃（跨设备同步）：每台设备都有稳定 `deviceId`（电脑首次启动生成 `desktop-<uuid>` 存 SQLite settings `device_id`，手机为 `android-<ANDROID_ID>`）。`records` 表主键为 `(timestamp, device_id)`，本机原始记录永久保留、对端记录按 `deviceId` 存同一张表；`merged_records` 视图按分钟 `MAX(is_active) GROUP BY timestamp` 活跃取或（有行=已知，`1`=活跃，`0`=休息，无行=未知）。宿主活跃/休息计数、时间段查询、热力图、休息提醒判断与 `get_app_stats` 以外的记录读取统一走合并视图；进程统计只看本机。同步走 `POST /v1/activity/sync`：手机发来最近 7 天各设备「已知/活跃」位图（每天 UTC 1440 位 = 180 字节 ×2，Base64），宿主导入非本机 `deviceId` 的行（同分钟同设备活跃单调取或），返回窗口内全部设备记录；手机/平板保留最近 7 天并对所有可达已配对电脑同步，宿主侧对端记录超出 7 天窗口自动清理（本机行保留）。旧库启动时自动迁移到 `(timestamp, device_id)` 结构。电脑端 UI 不区分数据来源，读到的就是合并后的「人的活跃记录」。
 - 设备快照（id/name/最近时间）存 SQLite settings `mobile_devices`；屏幕状态只在内存，宿主重启或插件重开后显示未知直到手机下一次 `presence`。设备以 `deviceId` 为唯一键，不按显示名合并同名设备；设置页可为过期的旧记录提供「移除」（`remove_mobile_device`）；同步请求也会刷新该设备的最近时间。

@@ -162,7 +162,7 @@ pub struct ActivityState {
 
 /// 本机此刻是否正在使用（`getNow` 口径）：最近一次 idle 活跃样本 3 秒内有效，
 /// 再结合媒体快照、屏幕状态与当前全屏休息窗口。WebView 插件、sidecar 插件和
-/// 手机通知「仅活跃时提醒」共用同一口径，不等待分钟累计 15 秒。
+/// 手机通知「仅在使用电脑时提醒」共用同一口径，不等待分钟累计 15 秒。
 pub(crate) fn now_active_at(state: &ActivityState, fullscreen_active: bool, now: Instant) -> bool {
     let input_active = activity::input_is_active_now(state.last_active_sample_at, now);
     activity::resolve_now_active(
